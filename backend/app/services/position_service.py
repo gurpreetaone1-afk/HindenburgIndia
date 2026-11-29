@@ -1524,6 +1524,23 @@ async def list_closed_trade_events_fifo(
     def _naive(dt: Any) -> Any:
         return dt.replace(tzinfo=None) if dt else _datetime.min
 
+    # When each Position of a token started (any product_type, OPEN too):
+    # a fill that coincides with one OPENED it; a fill that coincides with
+    # none only changed an existing position (see the cross-product
+    # reduction below).
+    open_pos_now = await Position.find(
+        Position.user_id == PydanticObjectId(user_id),
+        Position.status == PositionStatus.OPEN,
+    ).to_list()
+    _pos_starts: dict[str, list] = {}
+    for _p in [*closed_pos, *open_pos_now]:
+        if _p.opened_at:
+            _pos_starts.setdefault(_p.instrument.token, []).append(_naive(_p.opened_at))
+
+    def _opened_a_position(token: str, ts: Any) -> bool:
+        t0 = _naive(ts)
+        return any(abs((o - t0).total_seconds()) <= 2.0 for o in _pos_starts.get(token, ()))
+
     # One boundary per WEEKLY_SETTLEMENT close, to be merged into the walk.
     _settle_boundaries: list[dict] = []
     for _p in closed_pos:
@@ -1614,6 +1631,25 @@ async def list_closed_trade_events_fifo(
             # settlement price. Clear the queue and reseed one fill there so
             # the next close prices off the settlement price.
             _sq = open_queues.setdefault(b["key"], deque())
+            # The settled cycle's opening fills may sit under ANOTHER
+            # product_type of the same token: the 15:30 carry rollover turns
+            # an MIS position into NRML, but its opening Trade rows keep MIS,
+            # so only clearing b["key"] left them queued forever. A later,
+            # unrelated opposite fill then "closed" that stale lot — e.g.
+            # CL30021620 NIFTY26DECFUT showed a phantom BUY 24,994.10 →
+            # 25,955.30 (+31,239) and a fresh SELL as a BUY at −659.75.
+            # Drain the settled qty (minus what b["key"] held) from those
+            # queues too, oldest first, same side only.
+            _need = b["qty"] - sum(f["qty"] for f in _sq if f["side"] == b["side"])
+            for _k, _dq in open_queues.items():
+                if _k == b["key"] or _k[0] != b["key"][0]:
+                    continue
+                while _need > 1e-9 and _dq and _dq[0]["side"] == b["side"]:
+                    _take = min(_need, _dq[0]["qty"])
+                    _dq[0]["qty"] -= _take
+                    _need -= _take
+                    if _dq[0]["qty"] <= 1e-9:
+                        _dq.popleft()
             _sq.clear()
             _sq.append({
                 "price": b["settle_price"],
@@ -1645,6 +1681,28 @@ async def list_closed_trade_events_fifo(
         if not q and t.pnl_inr is not None:
             alt_key = next(
                 (k for k in open_queues if k[0] == t.instrument.token and open_queues[k]),
+                None,
+            )
+            if alt_key:
+                q = open_queues[alt_key]
+        elif not q and not _opened_a_position(t.instrument.token, t.executed_at):
+            # No pnl_inr and no Position started with this fill, yet the
+            # opposite side of the same token is a position CARRIED through a
+            # weekly settlement under another product_type: the engine booked
+            # this fill as a REDUCTION of it (e.g. CL29430668 GOLDM26DECFUT
+            # 16 Nov: an MIS SELL that cut the settled NRML long). Close
+            # against it rather than opening a phantom short that later
+            # "closes" with fake P&L. Limited to settlement-carried lots:
+            # admin-created positions have no opening fill, so ordinary
+            # pyramid fills can't be told apart by start time.
+            alt_key = next(
+                (
+                    k for k in open_queues
+                    if k[0] == t.instrument.token
+                    and open_queues[k]
+                    and open_queues[k][0]["side"] != side_str
+                    and open_queues[k][0].get("from_settle")
+                ),
                 None,
             )
             if alt_key:
