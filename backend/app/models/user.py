@@ -273,6 +273,12 @@ class User(TimestampMixin):
     # set, this admin's deposits of ₹3,000 and up go to Monepay instead.
     monepay_api_key: str | None = None
     monepay_api_secret: str | None = None
+    # Per-admin PaisaPay merchant (services/paisapay_service.py): when both are
+    # set, ALL of this admin's online deposits go to PaisaPay - it takes
+    # precedence over Univepay / Monepay (whose keys stay only so their old
+    # pending orders can still settle). Deposit-only.
+    paisapay_token: str | None = None
+    paisapay_secret: str | None = None
     # Per-admin Cashfree merchant (services/cashfree_service.py): when both
     # are set, this admin's users pay online through Cashfree payment links.
     cashfree_app_id: str | None = None
