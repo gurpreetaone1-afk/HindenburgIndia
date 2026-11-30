@@ -212,7 +212,16 @@ class _Channel:
         if not self._connected or self._ws is None:
             return False
         ws = self._ws
-        # websockets ≥ 14 uses ClientConnection.open; older versions used .closed
+        # websockets 14's asyncio ClientConnection (what `websockets.connect`
+        # returns now) has neither `.open` nor `.closed` — only `.state`. The
+        # old fallback read the missing `.closed` as True, so this was ALWAYS
+        # False: subscribe() never sent while connected and a newly watched
+        # symbol only went out on the next stale-reconnect (common 180 s,
+        # stock 900 s; never while ticks kept flowing). Legacy protocols have
+        # `.state` too, so check it first.
+        state = getattr(ws, "state", None)
+        if state is not None:
+            return getattr(state, "name", str(state)) == "OPEN"
         if hasattr(ws, "open"):
             return bool(ws.open)
         return not bool(getattr(ws, "closed", True))  # type: ignore[union-attr]
