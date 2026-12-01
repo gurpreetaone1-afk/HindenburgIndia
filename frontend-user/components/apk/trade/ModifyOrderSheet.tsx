@@ -79,25 +79,9 @@ function ModifyOrderDialog({ order, onClose }: { order: any; onClose: () => void
       toast.error("Lots must be greater than 0");
       return;
     }
-    if (isLimit && Number.isFinite(priceNum)) {
-      const side = String(order.action ?? "").toUpperCase();
-      const ask = Number(quote?.ask ?? quote?.ltp ?? 0);
-      const bid = Number(quote?.bid ?? quote?.ltp ?? 0);
-      if (side === "BUY" && ask > 0 && priceNum >= ask) {
-        toast.error(
-          `BUY LIMIT ${priceNum} is at or above the current ask ${ask} — this would fill immediately. To wait for a lower price, lower the limit; to wait for a higher price, switch to an SL-M order.`,
-          { duration: 6000 },
-        );
-        return;
-      }
-      if (side === "SELL" && bid > 0 && priceNum <= bid) {
-        toast.error(
-          `SELL LIMIT ${priceNum} is at or below the current bid ${bid} — this would fill immediately. To wait for a higher price, raise the limit; to wait for a lower price, switch to an SL-M order.`,
-          { duration: 6000 },
-        );
-        return;
-      }
-    }
+    // A modified LIMIT may sit above or below the market: the backend re-reads
+    // the side on modify (Order.limit_wait_up) and fills only when the price
+    // reaches the new limit - so no "would fill immediately" block.
     if (Number.isFinite(lotsNum) && lotsNum > 0) {
       const filled = Number(order.filled_quantity ?? 0);
       if (filled > 0) {

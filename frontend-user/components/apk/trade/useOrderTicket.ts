@@ -226,22 +226,11 @@ export function useOrderTicket(token: string | null, side: Side) {
       return false;
     }
 
-    // Marketable-LIMIT guard.
-    if (orderType === "LIMIT") {
-      const limit = Number(price);
-      const marketRef = sidePrice;
-      if (marketRef > 0 && limit > 0) {
-        const marketable = action === "BUY" ? limit >= marketRef : limit <= marketRef;
-        if (marketable) {
-          const dir = action === "BUY" ? "above" : "below";
-          toast.error(
-            `${action} LIMIT ${fmtPrice(limit)} is ${dir} the current price ${fmtPrice(marketRef)} — this order will fill immediately at market. To wait for price to reach ${fmtPrice(limit)} before ${action === "BUY" ? "buying" : "selling"}, use an SL-M order with trigger ${fmtPrice(limit)}.`,
-            { duration: 6000 },
-          );
-          return false;
-        }
-      }
-    }
+    // LIMIT = resting price-TOUCH order (operator spec, BUY and SELL alike): a
+    // limit above OR below the market is allowed and stays pending until the
+    // price actually reaches it - the backend records the side at placement
+    // (Order.limit_wait_up) and the poller fills only on the touch, at the
+    // limit price. So no "marketable limit" block here any more.
 
     // Limit-away directional pre-check (LIMIT → must sit beyond the band).
     const limitAwayPct = Number(eff?.limit_percentage ?? 0) || 0;

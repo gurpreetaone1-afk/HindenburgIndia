@@ -227,6 +227,25 @@ async def modify(order_id: str, payload: ModifyOrderRequest, user: CurrentUser, 
     if payload.price is not None:
         from bson import Decimal128
         o.price = Decimal128(str(payload.price))
+        # A LIMIT is a price-TOUCH order: placement records which side of the
+        # market it sits on (limit_wait_up) and the poller fills only when the
+        # price reaches it. A modify can move the limit to the OTHER side, so
+        # re-read that side now — keeping the old one would fill at once
+        # (e.g. BUY LIMIT 75 moved to 100 with LTP 81: old "wait down" rule
+        # sees 81 <= 100 and fires immediately).
+        from app.models.order import OrderType
+
+        if o.order_type == OrderType.LIMIT and payload.price > 0:
+            try:
+                from app.services import market_data_service
+
+                _ltp = await market_data_service.get_ltp(o.instrument.token)
+            except Exception:
+                _ltp = None
+            if _ltp:
+                from app.services.order_service import limit_wait_up_for
+
+                o.limit_wait_up = limit_wait_up_for(payload.price, _ltp)
     if payload.trigger_price is not None:
         from bson import Decimal128
         o.trigger_price = Decimal128(str(payload.trigger_price))

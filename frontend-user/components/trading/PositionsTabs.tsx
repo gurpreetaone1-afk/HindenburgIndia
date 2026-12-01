@@ -1106,32 +1106,9 @@ function EditPendingOrderDialog({
       return;
     }
 
-    // Marketable-LIMIT guard — same logic OrderPanel runs at placement
-    // time. A BUY LIMIT at or above the current ask (or SELL LIMIT at
-    // or below the current bid) would fill IMMEDIATELY on the very
-    // next pending-poller tick — at which point the user might as well
-    // have placed a MARKET. We warn instead of blocking so a trader
-    // who explicitly wants to "lock in better than market" still can,
-    // but the common mistake gets caught.
-    if (isLimit && Number.isFinite(priceNum)) {
-      const side = String(order.action ?? "").toUpperCase();
-      const ask = Number(quote?.ask ?? quote?.ltp ?? 0);
-      const bid = Number(quote?.bid ?? quote?.ltp ?? 0);
-      if (side === "BUY" && ask > 0 && priceNum >= ask) {
-        toast.error(
-          `BUY LIMIT ${priceNum} is at or above the current ask ${ask} — this would fill immediately. To wait for a lower price, lower the limit; to wait for a higher price, switch to an SL-M order.`,
-          { duration: 6000 },
-        );
-        return;
-      }
-      if (side === "SELL" && bid > 0 && priceNum <= bid) {
-        toast.error(
-          `SELL LIMIT ${priceNum} is at or below the current bid ${bid} — this would fill immediately. To wait for a higher price, raise the limit; to wait for a lower price, switch to an SL-M order.`,
-          { duration: 6000 },
-        );
-        return;
-      }
-    }
+    // A modified LIMIT may sit above or below the market: the backend re-reads
+    // the side on modify (Order.limit_wait_up) and fills only when the price
+    // reaches the new limit - so no "would fill immediately" block.
 
     // Lower-bound sanity on the new size if user edited lots.
     if (Number.isFinite(lotsNum) && lotsNum > 0) {

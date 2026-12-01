@@ -47,6 +47,16 @@ def _order_number() -> str:
     return f"O{now_utc().strftime('%y%m%d')}{secrets.token_hex(4).upper()}"
 
 
+
+def limit_wait_up_for(price, ltp) -> bool:
+    """Side a LIMIT (price-touch order) waits on: True = limit at/above the
+    market -> fill when LTP rises to it; False = below -> fill when LTP falls
+    to it. Same for BUY and SELL. Used at placement and on modify."""
+    from decimal import Decimal
+
+    return Decimal(str(price)) >= Decimal(str(ltp))
+
+
 async def place_order(
     *,
     user: User,
@@ -406,7 +416,7 @@ async def place_order(
     if order_type == OrderType.LIMIT and price and price > 0:
         _ref_ltp = validated.ltp
         if _ref_ltp is not None and _ref_ltp > 0:
-            _limit_wait_up = price >= _ref_ltp
+            _limit_wait_up = limit_wait_up_for(price, _ref_ltp)
 
     order = Order(
         order_number=_order_number(),
