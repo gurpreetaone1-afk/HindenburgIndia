@@ -14,6 +14,10 @@ class PlaceOrderRequest(BaseModel):
     order_type: str  # MARKET / LIMIT / SL / SL_M
     product_type: str  # MIS / CNC / NRML
     lots: float = Field(ge=0.001, le=100000)  # fractional for crypto/forex
+    # Exact quantity the user typed in a QTY-mode ticket. When set it is
+    # booked as-is and lots = quantity / lot size — the ticket's own lots are
+    # a rounded presentation (50 qty on a 65-lot came out 49.985).
+    quantity: float | None = Field(default=None, gt=0, le=100_000_000)
     price: float | None = 0
     trigger_price: float | None = 0
     validity: str = "DAY"

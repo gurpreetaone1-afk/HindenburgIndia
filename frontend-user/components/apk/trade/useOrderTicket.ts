@@ -22,6 +22,8 @@ export type OrderKind = "MARKET" | "LIMIT";
 export interface OrderInput {
   orderType: OrderKind;
   lots: number;
+  /** Exact quantity typed in QTY mode — booked as-is by the backend. */
+  quantity?: number;
   /** LIMIT price (string as typed). */
   price?: string;
   stopLoss?: string;
@@ -344,7 +346,8 @@ export function useOrderTicket(token: string | null, side: Side) {
 
     // ── Optimistic cache updates (OrderPanel) ──
     const optimisticId = `optimistic_${Date.now()}`;
-    const signedQty = (action === "BUY" ? 1 : -1) * lots * lotSize;
+    const exactQty = input.quantity && input.quantity > 0 ? input.quantity : null;
+    const signedQty = (action === "BUY" ? 1 : -1) * (exactQty ?? lots * lotSize);
     const fillPrice = refPrice || ltp || 0;
     const isImmediate = orderType === "MARKET";
     const sl = stopLoss ? Number(stopLoss) : null;
@@ -507,6 +510,8 @@ export function useOrderTicket(token: string | null, side: Side) {
       order_type: orderType,
       product_type: productType,
       lots,
+      // QTY mode: the exact quantity the user typed (backend books THIS).
+      ...(exactQty ? { quantity: exactQty } : {}),
       price: isImmediate ? 0 : Number(price || 0),
       trigger_price: 0,
       validity: "DAY",

@@ -48,6 +48,25 @@ def _order_number() -> str:
 
 
 
+
+def resolve_lots_quantity(
+    lots: float, lot_size: float, *, force_quantity: float = 0.0, user_quantity: float = 0.0
+) -> tuple[float, float]:
+    """(lots, quantity) an order books.
+
+    - force_quantity (squareoff paths) wins: flatten exactly what is open.
+    - user_quantity (QTY-mode ticket) next: book exactly what was typed.
+    - else lots × lot size, rounded so float noise (0.4615384615 × 65 =
+      29.999999999) never becomes the booked quantity.
+    lots always follows from the quantity so margin / brokerage stay consistent.
+    """
+    if force_quantity > 0:
+        return (force_quantity / lot_size if lot_size > 0 else force_quantity), force_quantity
+    if user_quantity > 0 and lot_size > 0:
+        q = round(user_quantity, 6)
+        return q / lot_size, q
+    return lots, round(lots * lot_size, 6)
+
 def limit_wait_up_for(price, ltp) -> bool:
     """Side a LIMIT (price-touch order) waits on: True = limit at/above the
     market -> fill when LTP rises to it; False = below -> fill when LTP falls
@@ -219,14 +238,18 @@ async def place_order(
     else:
         force_quantity = 0.0
 
-    if force_quantity > 0:
-        quantity = force_quantity
-        # Recompute `lots` so downstream brokerage / margin math uses a
-        # consistent pair (lots × lot_size ≈ quantity). Falls back to
-        # quantity when lot_size is 1 to avoid divide-by-anything weirdness.
-        lots = quantity / lot_size if lot_size > 0 else quantity
-    else:
-        quantity = lots * lot_size
+    # QTY-mode ticket: the user typed an exact quantity — book THAT one and
+    # derive lots from it. Rebuilding it from the ticket's rounded lots
+    # turned 50 qty on a 65-lot into 0.769 lot = 49.985 qty (and 30 into
+    # 29.995 on a 35-lot): users could not buy the quantity they typed.
+    try:
+        user_quantity = float(payload.get("quantity") or 0)
+    except (TypeError, ValueError):
+        user_quantity = 0.0
+
+    lots, quantity = resolve_lots_quantity(
+        lots, lot_size, force_quantity=force_quantity, user_quantity=user_quantity
+    )
     logger.info(
         "order_lot_resolved symbol=%s instrument_type=%s segment=%s stored_lot=%s resolved_lot=%s lots=%s qty=%s",
         instrument.symbol,

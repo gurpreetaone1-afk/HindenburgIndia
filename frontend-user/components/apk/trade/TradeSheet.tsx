@@ -59,6 +59,10 @@ function TradeSheetInner({ args, onClose }: { args: TradeSheetArgs; onClose: () 
   const [mode, setMode] = useState<OrderKind>("MARKET");
   const [lots, setLots] = useState(args.lots && args.lots > 0 ? String(args.lots) : "");
   const [inputMode, setInputMode] = useState<"LOT" | "QTY">("LOT");
+  // QTY mode keeps the quantity EXACTLY as typed (and lets "32.5" be typed):
+  // it is sent as `quantity` and booked as-is. Rounding lots to 3 decimals
+  // used to book 50 qty on a 65-lot as 0.769 lot = 49.985 qty.
+  const [qtyText, setQtyText] = useState("");
   const [slTpEnabled, setSlTpEnabled] = useState(false);
   const [stopLoss, setStopLoss] = useState("");
   const [takeProfit, setTakeProfit] = useState("");
@@ -108,27 +112,32 @@ function TradeSheetInner({ args, onClose }: { args: TradeSheetArgs; onClose: () 
     let next = Math.max(t.minLot, +(cur + dir * step).toFixed(3));
     if (dir > 0 && t.maxLotPerOrder > 0) next = Math.min(t.maxLotPerOrder, next);
     setLots(String(next));
+    if (inputMode === "QTY") setQtyText(qtyOf(next));
   }
 
-  const stepperValue =
-    inputMode === "QTY"
-      ? lotsNum
-        ? String(+(lotsNum * t.lotSize).toFixed(3))
-        : ""
-      : lots;
+  // lots × lot size without float noise (0.46153846… × 65 → "30").
+  function qtyOf(l: number): string {
+    return l > 0 ? String(+(l * t.lotSize).toFixed(6)) : "";
+  }
+
+  const stepperValue = inputMode === "QTY" ? qtyText : lots;
 
   function onStepperChange(raw: string) {
     const v = clean(raw);
     if (inputMode === "LOT") return setLots(v);
+    setQtyText(v);
     if (v === "" || v === ".") return setLots("");
     const qty = Number(v);
-    if (Number.isFinite(qty)) setLots(String(+(qty / t.lotSize).toFixed(3)));
+    // Unrounded lots: lots × lot size must give back exactly this quantity.
+    if (Number.isFinite(qty) && t.lotSize > 0) setLots(String(qty / t.lotSize));
   }
 
   function fire(action: "BUY" | "SELL") {
+    const typedQty = Number(qtyText);
     const fired = t.submit(action, {
       orderType: mode,
       lots: lotsNum,
+      quantity: inputMode === "QTY" && typedQty > 0 ? typedQty : undefined,
       price: mode === "LIMIT" ? limitPrice : "",
       stopLoss: slTpEnabled ? stopLoss : "",
       target: slTpEnabled ? takeProfit : "",
@@ -229,7 +238,10 @@ function TradeSheetInner({ args, onClose }: { args: TradeSheetArgs; onClose: () 
           <div className="flex flex-1 justify-end">
             <button
               type="button"
-              onClick={() => setInputMode((v) => (v === "LOT" ? "QTY" : "LOT"))}
+              onClick={() => {
+                if (inputMode === "LOT") setQtyText(qtyOf(num(lots)));
+                setInputMode((v) => (v === "LOT" ? "QTY" : "LOT"));
+              }}
               className={cn(
                 "flex items-center rounded-full border px-2.5 py-1.5",
                 inputMode === "QTY" ? "bg-apk-elevated" : "border-apk-border bg-transparent text-apk-text",
