@@ -2835,6 +2835,74 @@ async def hide_deleted_position_footprint(
     return out
 
 
+
+async def _resolve_blotter_row(row_id: str, admin) -> str | dict:
+    """Map a Closed-blotter row id to what DELETE should act on.
+
+    ``wsettle_<pos>`` -> that settlement-closed position. ``fifo_<trade>_<n>``
+    -> the CLOSED position the trade's fill closed (same user + token,
+    closed within seconds of the fill), deleted with the full wallet reversal.
+    A fill with NO booked P&L and no position behind it is an orphan of a
+    force-deleted open position: hide it (no money moved, nothing to
+    reverse) and say so. A fill that DID book P&L but matches no position is
+    refused, so a row never disappears while its money stays."""
+    if row_id.startswith("wsettle_"):
+        return row_id[len("wsettle_"):]
+    parts = row_id.split("_")
+    if len(parts) < 2:
+        raise HTTPException(status_code=400, detail="Unknown blotter row")
+    try:
+        trade = await Trade.get(PydanticObjectId(parts[1]))
+    except Exception:
+        trade = None
+    if trade is None:
+        raise HTTPException(status_code=404, detail="Trade not found")
+    await assert_user_in_scope(admin, trade.user_id)
+    from datetime import timedelta as _td
+
+    ts = trade.executed_at
+    pos = await Position.find_one(
+        Position.user_id == trade.user_id,
+        Position.instrument.token == trade.instrument.token,  # type: ignore[union-attr]
+        Position.status == PositionStatus.CLOSED,
+        {"closed_at": {"$gte": ts - _td(seconds=3), "$lte": ts + _td(seconds=5)}},
+    )
+    if pos is not None:
+        return str(pos.id)
+    if trade.pnl_inr is not None:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "This row's trade booked P&L but no position matches it; delete it "
+                "from the position view so the wallet is reversed too."
+            ),
+        )
+    await Trade.get_motor_collection().update_one(
+        {"_id": trade.id}, {"$set": {"superseded_by_reopen": True}}
+    )
+    try:
+        await log_event(
+            action=AuditAction.POSITION_DELETE,
+            entity_type="Trade",
+            entity_id=trade.id,
+            actor_id=admin.id,
+            target_user_id=trade.user_id,
+            metadata={
+                "blotter_row": row_id,
+                "orphan_fill_hidden": True,
+                "symbol": trade.instrument.symbol,
+                "realized_pnl_reversed_inr": "0",
+            },
+        )
+    except Exception:
+        logger.exception("orphan_fill_hide_audit_failed", extra={"row": row_id})
+    return {
+        "deleted": True,
+        "orphan_fill_hidden": True,
+        "trade_id": str(trade.id),
+        "message": "Row removed. Its position was already deleted and no P&L was booked, so the wallet is unchanged.",
+    }
+
 @router.delete("/positions/{position_id}", response_model=APIResponse[dict])
 async def delete_position(
     position_id: str,
@@ -2868,6 +2936,11 @@ async def delete_position(
     plus the reversal both appear in the user's ledger with their
     own narrations.
     """
+    if position_id.startswith(("fifo_", "wsettle_")):
+        resolved = await _resolve_blotter_row(position_id, admin)
+        if isinstance(resolved, dict):
+            return APIResponse(data=resolved)
+        position_id = resolved
     p = await Position.get(_pos_oid(position_id))
     if p is None:
         raise HTTPException(status_code=404, detail="Position not found")
@@ -3129,14 +3202,16 @@ async def delete_position(
         from datetime import timedelta as _td_sup
         from app.models.trade import Trade as _TradeSup
         _lo = (p.opened_at or p.closed_at)
-        if p.closed_at is not None and _lo is not None:
+        # Open force-delete: the position's life runs to now.
+        _hi = p.closed_at or datetime.now(timezone.utc).replace(tzinfo=None)
+        if _lo is not None:
             _sup_q: dict[str, Any] = {
                 "user_id": p.user_id,
                 "instrument.token": p.instrument.token,
                 "product_type": p.product_type.value,
                 "executed_at": {
                     "$gte": _lo - _td_sup(seconds=5),
-                    "$lte": p.closed_at + _td_sup(seconds=3),
+                    "$lte": _hi + _td_sup(seconds=3),
                 },
             }
             await _TradeSup.get_motor_collection().update_many(

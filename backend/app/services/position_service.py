@@ -1541,6 +1541,33 @@ async def list_closed_trade_events_fifo(
         t0 = _naive(ts)
         return any(abs((o - t0).total_seconds()) <= 2.0 for o in _pos_starts.get(token, ()))
 
+    # Life span of every surviving Position per token, to tell what a
+    # pnl-less fill did. A fill is an ORPHAN when no surviving position
+    # started with it and none of that token was open then: its position
+    # was force-deleted while OPEN (the delete left the fills behind), and
+    # pairing it with unrelated fills made phantom rows — CL90531147
+    # SILVER26DECFUT showed SELL 5 186,480 -> 18,779 = +8,38,505 that never
+    # touched the wallet.
+    _pos_spans: dict[str, list[tuple]] = {}
+    for _p in [*closed_pos, *open_pos_now]:
+        if _p.opened_at:
+            _pos_spans.setdefault(_p.instrument.token, []).append(
+                (_naive(_p.opened_at), _naive(_p.closed_at) if _p.closed_at else None, _p.id)
+            )
+
+    def _open_position_ids(token: str, ts: Any) -> set:
+        """Ids of the token's surviving positions open at ``ts`` (2 s slack;
+        that includes one starting with this fill)."""
+        t0 = _naive(ts)
+        tol = 2.0
+        out = set()
+        for start, end, pid in _pos_spans.get(token, ()):
+            if (start - t0).total_seconds() <= tol and (
+                end is None or (t0 - end).total_seconds() <= tol
+            ):
+                out.add(pid)
+        return out
+
     # One boundary per WEEKLY_SETTLEMENT close, to be merged into the walk.
     _settle_boundaries: list[dict] = []
     for _p in closed_pos:
@@ -1598,9 +1625,48 @@ async def list_closed_trade_events_fifo(
         _timeline.append((_naive(t.executed_at), 0, _i, "trade", t))
     for _i, b in enumerate(_settle_boundaries):
         _timeline.append((_naive(b["ts"]), 1, _i, "settle", b))
+    # When an ordinary close lands, drop that position's own lots still
+    # queued: the engine had it flat, so they are stale (CL90531147 4 Nov:
+    # SELL 15 / BUY 10 yet the position closed; the stray 5 later "closed"
+    # against an unrelated fill as +1,74,690). Only when no other position
+    # of the token overlapped it, so a lot can't be someone else's.
+    for _i, _p in enumerate(closed_pos):
+        if (
+            _p.close_reason != "WEEKLY_SETTLEMENT"
+            and _p.closed_at
+            and _p.opened_at
+            and getattr(_p, "opened_side", None) is not None
+        ):
+            _timeline.append((_naive(_p.closed_at), 3, _i, "closed", _p))
     _timeline.sort(key=lambda x: (x[0], x[1], x[2]))
 
     for _ts, _ord, _idx, _kind, _obj in _timeline:
+        if _kind == "closed":
+            _p = _obj
+            _tok = _p.instrument.token
+            _o, _c = _naive(_p.opened_at), _naive(_p.closed_at)
+            _overlap = any(
+                pid != _p.id and (start - _c).total_seconds() < 0 and (end is None or (end - _o).total_seconds() > 0)
+                for start, end, pid in _pos_spans.get(_tok, ())
+            )
+            if not _overlap:
+                _side = _p.opened_side.value
+                for _k, _dq in open_queues.items():
+                    if _k[0] != _tok or not _dq:
+                        continue
+                    _keep = [
+                        lot for lot in _dq
+                        if not (
+                            lot["side"] == _side
+                            and lot.get("opened_at") is not None
+                            and -2.0 <= (_naive(lot["opened_at"]) - _o).total_seconds()
+                            and (_naive(lot["opened_at"]) - _c).total_seconds() <= 0
+                        )
+                    ]
+                    if len(_keep) != len(_dq):
+                        _dq.clear()
+                        _dq.extend(_keep)
+            continue
         if _kind == "settle":
             b = _obj
             sign = 1.0 if b["side"] == "BUY" else -1.0
@@ -1670,6 +1736,14 @@ async def list_closed_trade_events_fifo(
         price = float(str(t.price))
         is_buy = t.action == OrderAction.BUY
         side_str = "BUY" if is_buy else "SELL"
+
+        # Orphan of a force-deleted OPEN position (see _pos_spans): skip it.
+        # (Also tried, and rejected on the all-users check: skipping every
+        # superseded fill, and clearing a token's queues when a fill starts
+        # a position from flat — each made more rows disagree with the
+        # positions' realised P&L than it fixed.)
+        if t.pnl_inr is None and not _open_position_ids(t.instrument.token, t.executed_at):
+            continue
 
         q = open_queues.setdefault(key, deque())
 
