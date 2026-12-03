@@ -979,7 +979,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         from app.models.transaction import DepositRequest, WalletTransaction, WithdrawalRequest
         from app.models.user import User
         from app.models.wallet import Wallet
-        from app.services.auth_service import GLOBAL_DEMO_EMAIL
+        from app.services.auth_service import GLOBAL_DEMO_EMAILS
 
         while True:
             await _asyncio.sleep(3600)
@@ -994,7 +994,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
                 demo_users = await User.find(
                     User.is_demo == True,  # noqa: E712
                     User.created_at < cutoff,
-                    User.email != GLOBAL_DEMO_EMAIL,
+                    {"email": {"$nin": GLOBAL_DEMO_EMAILS}},
                 ).to_list()
                 for u in demo_users:
                     uid = u.id

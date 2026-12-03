@@ -368,8 +368,13 @@ async def revoke_user_sessions(user: User) -> None:
 # reset loop (`demo_service.reset_global_demo`, scheduled in main.py) flattens
 # its trades and restores the ₹50L virtual balance every 24h. NOTE: this is a
 # SHARED account — concurrent demo visitors see each other's positions/balance.
-GLOBAL_DEMO_EMAIL = "demo@marginplant.app"
+GLOBAL_DEMO_EMAIL = "demo@demo.com"
 GLOBAL_DEMO_MOBILE = "9000000000"
+# Old address of the same account (old brand shown on its profile; renamed
+# 2026-12-03). Every lookup accepts both, so the account is never "missing"
+# — the hourly purge in main.py must not mistake it for a throwaway demo.
+LEGACY_DEMO_EMAILS: tuple[str, ...] = ("demo@marginplant.app",)
+GLOBAL_DEMO_EMAILS: list[str] = [GLOBAL_DEMO_EMAIL, *LEGACY_DEMO_EMAILS]
 
 
 async def create_demo_session(*, ip: str = "0.0.0.0", user_agent: str | None = None) -> TokenPair:
@@ -378,7 +383,7 @@ async def create_demo_session(*, ip: str = "0.0.0.0", user_agent: str | None = N
     from app.models.user import AccountType, User
     from app.services import wallet_service
 
-    user = await User.find_one(User.email == GLOBAL_DEMO_EMAIL)
+    user = await User.find_one({"email": {"$in": GLOBAL_DEMO_EMAILS}})
     if user is None:
         # First-ever demo login — provision the shared account exactly once.
         try:
@@ -400,7 +405,7 @@ async def create_demo_session(*, ip: str = "0.0.0.0", user_agent: str | None = N
         except Exception:
             # Race: two first-time clicks landed together and one already
             # inserted the row (unique email/mobile). Re-fetch the winner.
-            user = await User.find_one(User.email == GLOBAL_DEMO_EMAIL)
+            user = await User.find_one({"email": {"$in": GLOBAL_DEMO_EMAILS}})
 
     if user is None:
         raise AppError("Could not start demo session. Please try again.")

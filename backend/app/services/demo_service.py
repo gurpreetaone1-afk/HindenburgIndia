@@ -34,9 +34,9 @@ async def reset_global_demo() -> dict:
     by the scheduler log and the admin manual-trigger, if any). No-op when the
     demo account hasn't been provisioned yet (nobody has clicked Try Demo).
     """
-    from app.services.auth_service import GLOBAL_DEMO_EMAIL
+    from app.services.auth_service import GLOBAL_DEMO_EMAILS
 
-    user = await User.find_one(User.email == GLOBAL_DEMO_EMAIL)
+    user = await User.find_one({"email": {"$in": GLOBAL_DEMO_EMAILS}})
     if user is None:
         return {"reset": False, "reason": "global demo not provisioned yet"}
 
