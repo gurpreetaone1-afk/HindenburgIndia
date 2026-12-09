@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { FlaskConical } from "lucide-react";
 import {
   Dialog,
@@ -11,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { useOpenRealAccount } from "@/lib/useOpenRealAccount";
 
 interface DemoUpgradeDialogProps {
   open: boolean;
@@ -18,6 +18,7 @@ interface DemoUpgradeDialogProps {
 }
 
 export function DemoUpgradeDialog({ open, onClose }: DemoUpgradeDialogProps) {
+  const { signupOn, openRealAccount } = useOpenRealAccount();
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-sm text-center">
@@ -33,13 +34,17 @@ export function DemoUpgradeDialog({ open, onClose }: DemoUpgradeDialogProps) {
         </DialogHeader>
 
         <p className="text-xs text-muted-foreground">
-          Open a real account to deposit funds and trade with real money.
+          {signupOn
+            ? "Open a real account to deposit funds and trade with real money."
+            : "Contact your admin to open a real account."}
         </p>
 
         <DialogFooter className="flex-col gap-2 sm:flex-col">
-          <Button asChild className="w-full" onClick={onClose}>
-            <Link href="/register">Open Real Account</Link>
-          </Button>
+          {signupOn ? (
+            <Button className="w-full" onClick={openRealAccount}>
+              Open Real Account
+            </Button>
+          ) : null}
           <Button variant="ghost" className="w-full text-muted-foreground" onClick={onClose}>
             Continue with Demo
           </Button>

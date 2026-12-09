@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { STORAGE_KEYS } from "@/lib/constants";
+import { RQ_CACHE_KEY, STORAGE_KEYS } from "@/lib/constants";
 import { AuthAPI, clearTokens, setTokens } from "@/lib/api";
 import { clearWalletSnapshot } from "@/lib/walletSnapshot";
 import type { AuthUser, TokenPair } from "@/types";
@@ -58,13 +58,16 @@ export const useAuthStore = create<AuthState>()(
           // device doesn't briefly see the previous user's balance while
           // their own /wallet/summary fetch is in flight.
           clearWalletSnapshot();
-          // Also wipe the persisted React Query cache (key = RQ_CACHE_KEY in
-          // app/providers.tsx) for the same reason — otherwise the next user
-          // would briefly see the previous user's cached positions / orders /
-          // portfolio restored from localStorage on first paint.
+          // Also wipe the persisted React Query cache for the same reason —
+          // otherwise the next user would briefly see the previous user's
+          // cached positions / orders / portfolio restored from localStorage
+          // on first paint. (This removed the stale "-v1" key while the cache
+          // lived under "-v2", so nothing was actually wiped.)
           try {
-            if (typeof window !== "undefined")
+            if (typeof window !== "undefined") {
+              window.localStorage.removeItem(RQ_CACHE_KEY);
               window.localStorage.removeItem("mp-rq-cache-v1");
+            }
           } catch {
             // ignore — best-effort cleanup
           }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useOpenRealAccount } from "@/lib/useOpenRealAccount";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -320,6 +321,7 @@ function ProfileHeader({ me }: { me: any }) {
               <Pill tone={me.status === "ACTIVE" ? "buy" : "muted"}>{me.status}</Pill>
               <Pill tone="primary">{me.role}</Pill>
               {me.is_demo && <Pill tone="warn">DEMO</Pill>}
+              {me.is_demo && <OpenRealAccountButton />}
             </div>
           </div>
         </div>
@@ -976,3 +978,18 @@ function Pill({
   );
 }
 
+
+/** Demo -> real account (signs the demo out, opens /register on this host). */
+function OpenRealAccountButton() {
+  const { signupOn, openRealAccount } = useOpenRealAccount();
+  if (!signupOn) return null;
+  return (
+    <button
+      type="button"
+      onClick={openRealAccount}
+      className="rounded-full bg-primary px-3 py-1 text-[11px] font-semibold text-primary-foreground hover:bg-primary/90"
+    >
+      Open Real Account
+    </button>
+  );
+}

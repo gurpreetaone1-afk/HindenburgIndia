@@ -5,7 +5,7 @@
 // exactly (same keys, same polls) so phone and desktop share one cache.
 
 import { useEffect, type ReactNode } from "react";
-import Link from "next/link";
+import { useOpenRealAccount } from "@/lib/useOpenRealAccount";
 import { useRouter } from "next/navigation";
 import { queryOptions } from "@tanstack/react-query";
 import { IoFlaskOutline } from "react-icons/io5";
@@ -80,6 +80,7 @@ export function istShort(iso: string | null | undefined): string {
 /** Demo accounts can't deposit / withdraw — same copy as DemoUpgradeDialog. */
 export function DemoNotice({ title }: { title: string }) {
   const leave = useLeave("/wallet");
+  const { signupOn, openRealAccount } = useOpenRealAccount();
   return (
     <Screen>
       <Header title={title} back backHref="/wallet" />
@@ -92,13 +93,20 @@ export function DemoNotice({ title }: { title: string }) {
           You&apos;re trading with <span className="font-semibold text-apk-text">₹50,00,000 virtual money</span>.
           Deposits and withdrawals are not available on demo accounts.
         </p>
-        <p className="text-[12px] text-apk-dim">Open a real account to deposit funds and trade with real money.</p>
-        <Link
-          href="/register"
-          className="mt-2 w-full rounded-xl bg-gradient-to-br from-apk-grad-from via-apk-grad-via to-apk-grad-to py-3.5 text-[15px] font-semibold text-white"
-        >
-          Open Real Account
-        </Link>
+        {signupOn ? (
+          <>
+            <p className="text-[12px] text-apk-dim">Open a real account to deposit funds and trade with real money.</p>
+            <button
+              type="button"
+              onClick={openRealAccount}
+              className="mt-2 w-full rounded-xl bg-gradient-to-br from-apk-grad-from via-apk-grad-via to-apk-grad-to py-3.5 text-[15px] font-semibold text-white"
+            >
+              Open Real Account
+            </button>
+          </>
+        ) : (
+          <p className="text-[12px] text-apk-dim">Contact your admin to open a real account.</p>
+        )}
         <button type="button" onClick={leave} className="py-2 text-[14px] font-semibold text-apk-muted">
           Continue with Demo
         </button>

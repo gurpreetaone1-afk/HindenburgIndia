@@ -16,7 +16,8 @@ import { BrandingProvider } from "@/lib/branding-context";
 // inactive` list (the INDICES/STOCKS/COMMODITIES/FOREX chips were cached as
 // blocked before those segments were activated, and the persisted copy kept
 // hiding them). Next load refetches fresh → the chips reappear.
-export const RQ_CACHE_KEY = "mp-rq-cache-v2";
+import { RQ_CACHE_KEY } from "@/lib/constants";
+export { RQ_CACHE_KEY };
 
 function ThemedToaster() {
   const { resolvedTheme } = useTheme();

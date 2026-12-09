@@ -43,10 +43,12 @@ import { buildMailtoUrl, buildWhatsappUrl, useSupportContacts } from "@/lib/useS
 import { Screen, Input, GradientButton, Loader, fmt, useConfirm } from "@/components/apk/ui";
 import { useBrandName, useLeave, walletQ } from "@/components/apk/wallet/common";
 import { Avatar, Row, Section, useMe } from "./parts";
+import { useOpenRealAccount } from "@/lib/useOpenRealAccount";
 
 export function ApkProfileScreen() {
   const brand = useBrandName();
   const { me, isLoading, refetch } = useMe();
+  const { signupOn, openRealAccount } = useOpenRealAccount();
   const wallet = useQuery({ ...walletQ.summary, refetchInterval: false });
   const { data: support } = useSupportContacts();
   const logout = useAuthStore((s) => s.logout);
@@ -114,6 +116,14 @@ export function ApkProfileScreen() {
               <IoPencil size={12} className="text-apk-muted" />
               <span className="ml-1.5 text-[11px] font-semibold text-apk-muted">Edit profile</span>
             </Link>
+          ) : signupOn ? (
+            <button
+              type="button"
+              onClick={openRealAccount}
+              className="mt-2 rounded-full bg-gradient-to-br from-apk-grad-from via-apk-grad-via to-apk-grad-to px-4 py-2 text-[12px] font-semibold text-white"
+            >
+              Open Real Account
+            </button>
           ) : null}
         </div>
 

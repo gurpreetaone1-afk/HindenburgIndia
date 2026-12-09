@@ -56,3 +56,7 @@ export const ROLES = {
   DEALER: "DEALER",
   CLIENT: "CLIENT",
 } as const;
+
+// Persisted React Query cache (app/providers.tsx). Logout wipes it, so the next
+// user on this device never paints the previous user's balance / positions.
+export const RQ_CACHE_KEY = "mp-rq-cache-v2";
