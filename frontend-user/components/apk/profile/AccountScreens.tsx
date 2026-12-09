@@ -70,7 +70,7 @@ export function ApkAccountScreen() {
         </div>
 
         <div className="flex flex-col gap-3">
-          <Input label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your full name" maxLength={128} />
+          <Input label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your full name" maxLength={128} disabled={!!me.is_demo} />
           <ReadOnlyField label="Email" value={me.email ?? "—"} icon={<IoMailOutline size={16} />} />
           <ReadOnlyField label="Mobile" value={me.mobile ?? "—"} icon={<IoCallOutline size={16} />} />
           {me.pan ? <ReadOnlyField label="PAN" value={me.pan} icon={<IoCardOutline size={16} />} /> : null}
@@ -120,7 +120,9 @@ export function ApkAccountScreen() {
         </div>
 
         <div className="mt-5">
-          <GradientButton label={saving ? "Saving…" : "Save changes"} disabled={!dirty} loading={saving} onClick={save} />
+          {!me.is_demo ? (
+            <GradientButton label={saving ? "Saving…" : "Save changes"} disabled={!dirty} loading={saving} onClick={save} />
+          ) : null}
         </div>
       </div>
     </Screen>

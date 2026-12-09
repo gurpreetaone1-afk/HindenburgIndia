@@ -41,6 +41,11 @@ async def reset_global_demo() -> dict:
         return {"reset": False, "reason": "global demo not provisioned yet"}
 
     uid = user.id
+    # Its profile name is fixed (profile edits are refused for demo users);
+    # reset it too in case an older build let someone rename it.
+    if user.full_name != "Demo":
+        user.full_name = "Demo"
+        await user.save()
 
     # Full wipe — it's a demo, a clean slate every cycle keeps the account
     # light (the whole point: open demo trades were never closing and piling

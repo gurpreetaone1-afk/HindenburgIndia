@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from app.core.config import settings
 from app.core.dependencies import CurrentUser
@@ -21,6 +21,10 @@ async def get_me(user: CurrentUser):
 
 @router.put("/me", response_model=APIResponse[UserMeOut])
 async def update_me(payload: UpdateProfileRequest, user: CurrentUser):
+    # The demo account is shared by every visitor: its profile stays "Demo"
+    # (operator, 2026-12-09 — a visitor had renamed it).
+    if getattr(user, "is_demo", False):
+        raise HTTPException(status_code=403, detail="The demo account's profile can't be changed.")
     if payload.full_name is not None:
         user.full_name = payload.full_name
     if payload.photo_url is not None:

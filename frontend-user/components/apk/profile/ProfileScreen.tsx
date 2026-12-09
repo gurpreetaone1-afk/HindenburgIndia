@@ -105,13 +105,16 @@ export function ApkProfileScreen() {
           <div className="mt-2.5 text-center text-[22px] font-semibold text-apk-text">{me.full_name?.toUpperCase() ?? "TRADER"}</div>
           {me.email ? <div className="mt-1 text-[12px] text-apk-muted">{me.email}</div> : null}
           {me.mobile ? <div className="mt-0.5 text-[11px] text-apk-dim">{me.mobile}</div> : null}
-          <Link
-            href="/profile/account"
-            className="mt-1.5 flex items-center rounded-full border border-apk-border bg-apk-elevated px-3 py-1.5"
-          >
-            <IoPencil size={12} className="text-apk-muted" />
-            <span className="ml-1.5 text-[11px] font-semibold text-apk-muted">Edit profile</span>
-          </Link>
+          {/* The shared demo account's profile is fixed ("Demo"). */}
+          {!me.is_demo ? (
+            <Link
+              href="/profile/account"
+              className="mt-1.5 flex items-center rounded-full border border-apk-border bg-apk-elevated px-3 py-1.5"
+            >
+              <IoPencil size={12} className="text-apk-muted" />
+              <span className="ml-1.5 text-[11px] font-semibold text-apk-muted">Edit profile</span>
+            </Link>
+          ) : null}
         </div>
 
         <div className="mt-4 flex gap-2.5">

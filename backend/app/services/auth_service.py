@@ -391,7 +391,7 @@ async def create_demo_session(*, ip: str = "0.0.0.0", user_agent: str | None = N
                 email=GLOBAL_DEMO_EMAIL,
                 mobile=GLOBAL_DEMO_MOBILE,
                 password=secrets.token_hex(16),
-                full_name="Demo User",
+                full_name="Demo",
                 is_demo=True,
             )
             user.account_type = AccountType.DEMO
