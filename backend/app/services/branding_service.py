@@ -546,10 +546,29 @@ async def proxied_to_us(domain: str) -> bool:
     try:
         async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as c:
             ours = (await c.get(USER_FRONTEND_LOCAL)).text
-            theirs = (await c.get(f"http://{domain}/")).text
-    except httpx.HTTPError:
+            try:
+                theirs = (await c.get(f"http://{domain}/")).text
+            except httpx.ConnectError:
+                # The VPS resolver can hold a NEGATIVE answer for up to an
+                # hour after an admin pressed Verify before the records
+                # existed (sharebzaar.site, 2026-12-09: Hostinger's
+                # 153.92.2.6 kept NoAnswer for ~1 h while 1.1.1.1 had the
+                # Cloudflare IPs). Ask public resolvers and hit the IP with
+                # the Host header instead.
+                theirs = await _fetch_via_public_dns(c, domain)
+    except Exception:
         return False
     return bool(set(_NEXT_CHUNK_RE.findall(ours)) & set(_NEXT_CHUNK_RE.findall(theirs)))
+
+
+async def _fetch_via_public_dns(client, domain: str) -> str:
+    import dns.asyncresolver
+
+    r = dns.asyncresolver.Resolver(configure=False)
+    r.nameservers = ["1.1.1.1", "8.8.8.8"]
+    r.lifetime = 8.0
+    ip = (await r.resolve(domain, "A"))[0].to_text()
+    return (await client.get(f"http://{ip}/", headers={"Host": domain})).text
 
 
 async def resolve_dns_preview(domain: str) -> dict:
