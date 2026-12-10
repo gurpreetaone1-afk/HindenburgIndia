@@ -296,6 +296,17 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     try {
       const ref = searchParams?.get("ref");
+      // Remember the referral from ANY page (home, demo, markets…), not only
+      // /login and /register: a visitor who arrived on /?ref=ADM… and tried
+      // the demo first reached /register without it and signed up into the
+      // super-admin pool. Register reads this same key.
+      if (ref && /^[A-Za-z]{2,5}\d{3,}$/.test(ref.trim())) {
+        try {
+          window.localStorage.setItem("hb_ref", ref.trim().toUpperCase());
+        } catch {
+          /* storage blocked */
+        }
+      }
       const host = window.location.hostname;
       const onCustomDomain = !ref && !isPlatformHost(host);
 

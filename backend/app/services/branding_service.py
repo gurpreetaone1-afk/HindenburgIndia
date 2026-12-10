@@ -177,6 +177,24 @@ async def find_broker_by_user_code(user_code: str) -> User | None:
     return user
 
 
+async def find_inactive_broker_admin(user_code: str) -> User | None:
+    """For a NON-active broker's code: the ACTIVE admin its referral links
+    should now sign users up under — the admin it was converted into
+    (``converted_to_admin_id``), else its own ``assigned_admin_id``."""
+    code = normalize_user_code(user_code)
+    if not code:
+        return None
+    broker = await User.find_one(User.user_code == code)
+    if broker is None or broker.role != UserRole.BROKER or broker.status == UserStatus.ACTIVE:
+        return None
+    for admin_id in (getattr(broker, "converted_to_admin_id", None), broker.assigned_admin_id):
+        if admin_id:
+            admin = await User.get(admin_id)
+            if admin is not None and admin.role == UserRole.ADMIN and admin.status == UserStatus.ACTIVE:
+                return admin
+    return None
+
+
 async def find_platform_super_admin() -> User | None:
     """Return the platform-default super admin so the user app can
     render their branding (logo + brand_name + favicon) when the
@@ -340,6 +358,19 @@ async def resolve_signup_attribution(
             admin = None
         if admin is not None:
             return admin.id, None, [], ORIGIN_CUSTOM_DOMAIN
+
+    # A broker link whose broker is no longer ACTIVE (closed, or converted
+    # into its own admin) still belongs to that network: send the signup to
+    # the admin it was converted into, else to the broker's admin — not to
+    # the super-admin pool (old BRK60639542 links did exactly that).
+    if referral_code:
+        try:
+            gone = await find_inactive_broker_admin(referral_code)
+        except Exception:  # pragma: no cover
+            logger.exception("branding_resolve_inactive_broker_failed code=%s", referral_code)
+            gone = None
+        if gone is not None:
+            return gone.id, None, [], ORIGIN_BRANDED_REFERRAL
 
     # Admin referral code — fallback for platform-host signups carrying
     # ?ref=<admin_code> (no custom domain matched above). NOT gated by

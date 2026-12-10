@@ -279,6 +279,10 @@ class User(TimestampMixin):
     # pending orders can still settle). Deposit-only.
     paisapay_token: str | None = None
     paisapay_secret: str | None = None
+    # BROKER converted into its own ADMIN (and closed): its old referral links
+    # (`?ref=<BRK code>`) sign new users up under that admin. Without it they
+    # matched no active broker and landed in the super-admin pool.
+    converted_to_admin_id: PydanticObjectId | None = None
     # Per-admin Cashfree merchant (services/cashfree_service.py): when both
     # are set, this admin's users pay online through Cashfree payment links.
     cashfree_app_id: str | None = None
