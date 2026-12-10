@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from beanie import PydanticObjectId
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 
 from app.core.dependencies import CurrentUser
 from app.models.bank_account import CompanyBankAccount, UserBankAccount
@@ -385,7 +385,7 @@ async def _gateway_provider_for(user) -> tuple[str, str | None]:
     Returns (provider, token) — token is the PayFromUPI bearer (None for
     Divinepay).
     """
-    from app.services import cashfree_service, paisapay_service, silkpay_service, univepay_service
+    from app.services import cashfree_service, paisapay_service, silkpay_service, solpay_service, univepay_service
 
     admin = await _owning_admin(user)
     tok = getattr(admin, "payfromupi_token", None) if admin else None
@@ -394,6 +394,8 @@ async def _gateway_provider_for(user) -> tuple[str, str | None]:
     # SilkPay replaces the admin's PaisaPay (sharemarket, 2026-12-11).
     if admin is not None and silkpay_service.creds_of(admin):
         return ("silkpay", None)
+    if admin is not None and solpay_service.creds_of(admin):
+        return ("solpay", None)
     # PaisaPay replaces the admin's Univepay + Monepay (sharemarket, 2026-11-30).
     if admin is not None and paisapay_service.creds_of(admin):
         return ("paisapay", None)
@@ -413,7 +415,7 @@ async def _gateway_on_for(user) -> bool:
     super-admin pool) has it switched on.
     """
     provider, _tok = await _gateway_provider_for(user)
-    if provider in ("payfromupi", "univepay", "cashfree", "paisapay", "silkpay"):
+    if provider in ("payfromupi", "univepay", "cashfree", "paisapay", "silkpay", "solpay"):
         admin = await _owning_admin(user)
         return bool(getattr(admin, "payment_gateway_enabled", False)) if admin else False
 
@@ -453,6 +455,7 @@ async def _gateways_for(user) -> list[dict[str, Any]]:
         paisapay_service,
         payfromupi_service,
         silkpay_service,
+        solpay_service,
         univepay_service,
     )
 
@@ -474,6 +477,8 @@ async def _gateways_for(user) -> list[dict[str, Any]]:
             return [entry("payfromupi", "Online payment", payfromupi_service, True)]
         if provider == "silkpay":
             return [entry("silkpay", "Online payment", silkpay_service, True)]
+        if provider == "solpay":
+            return [entry("solpay", "Online payment", solpay_service, True)]
         if provider == "paisapay":
             return [entry("paisapay", "Online payment", paisapay_service, True)]
         if provider == "univepay":
@@ -541,7 +546,7 @@ async def deposit_mode(user: CurrentUser):
 
 
 @router.post("/deposits/gateway", response_model=APIResponse[dict])
-async def create_gateway_deposit(payload: dict, user: CurrentUser):
+async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Request):
     """Open an online pay-in: books a PENDING deposit and returns the UPI link.
 
     Nothing is credited here — the wallet only moves after the gateway itself
@@ -576,11 +581,16 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser):
         paisapay_service,
         payfromupi_service,
         silkpay_service,
+        solpay_service,
         univepay_service,
     )
     _admin_provider, token = await _gateway_provider_for(user)
     provider = pick["id"]
-    admin = await _owning_admin(user) if provider in ("univepay", "cashfree", "paisapay", "silkpay") else None
+    admin = (
+        await _owning_admin(user)
+        if provider in ("univepay", "cashfree", "paisapay", "silkpay", "solpay")
+        else None
+    )
     # Same "Online payment" option in the app: ₹1,000 and up goes to the
     # admin's Monepay merchant when one is wired - only while Univepay is the
     # admin's gateway (a PaisaPay admin sends everything to PaisaPay).
@@ -600,6 +610,21 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser):
                 amount, mid=sp_mid, secret=sp_secret, return_url=f"https://{site}/wallet?deposit=done"
             )
             _key = f"silkpay:{created['order_id']}"
+        elif provider == "solpay":
+            from app.core.dependencies import _client_ip
+
+            sol_key, sol_secret = solpay_service.creds_of(admin) or ("", "")
+            created = await solpay_service.create_payin(
+                amount,
+                key=sol_key,
+                secret=sol_secret,
+                name=user.full_name or user.user_code or "User",
+                phone=getattr(user, "mobile", None) or "",
+                email=user.email or "",
+                # SOLPay wants the payer's real IP (Cloudflare passes it on).
+                payer_ip=request.headers.get("cf-connecting-ip") or _client_ip(request),
+            )
+            _key = f"solpay:{created['order_id']}"
         elif provider == "paisapay":
             pp_tok, pp_secret = paisapay_service.creds_of(admin) or ("", "")
             created = await paisapay_service.create_payin(
@@ -670,6 +695,7 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser):
         cashfree_service.CashfreeError,
         paisapay_service.PaisaPayError,
         silkpay_service.SilkPayError,
+        solpay_service.SolPayError,
     ) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -685,7 +711,11 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser):
         idempotency_key=_key,
         # Univepay: our HB order no. as UTR so the admin can look it up in the
         # Univepay panel (the paid callback overwrites it with Univepay's ref).
-        utr_number=created["order_id"] if provider in ("univepay", "monepay", "cashfree", "paisapay", "silkpay") else None,
+        utr_number=(
+            created["order_id"]
+            if provider in ("univepay", "monepay", "cashfree", "paisapay", "silkpay", "solpay")
+            else None
+        ),
     )
     await req.insert()
     return APIResponse(
@@ -728,6 +758,8 @@ async def submit_gateway_utr(payload: dict, user: CurrentUser):
         DepositRequest.idempotency_key == f"paisapay:{order_id}"
     ) or await DepositRequest.find_one(
         DepositRequest.idempotency_key == f"silkpay:{order_id}"
+    ) or await DepositRequest.find_one(
+        DepositRequest.idempotency_key == f"solpay:{order_id}"
     )
     if req is None or req.user_id != user.id:
         raise HTTPException(status_code=404, detail="Payment not found.")
@@ -736,16 +768,23 @@ async def submit_gateway_utr(payload: dict, user: CurrentUser):
     if req.status != DepositStatus.PENDING:
         raise HTTPException(status_code=400, detail="This payment is no longer pending.")
 
-    if (req.idempotency_key or "").startswith(("monepay:", "cashfree:", "paisapay:", "silkpay:")):
-        # Monepay / Cashfree / PaisaPay / SilkPay have a status API: ask it now
-        # instead of waiting for the callback.
-        from app.services import cashfree_service, monepay_service, paisapay_service, silkpay_service
+    if (req.idempotency_key or "").startswith(("monepay:", "cashfree:", "paisapay:", "silkpay:", "solpay:")):
+        # Monepay / Cashfree / PaisaPay / SilkPay / SOLPay have a status API:
+        # ask it now instead of waiting for the callback.
+        from app.services import (
+            cashfree_service,
+            monepay_service,
+            paisapay_service,
+            silkpay_service,
+            solpay_service,
+        )
 
         _k = req.idempotency_key or ""
         svc = (
             monepay_service if _k.startswith("monepay:")
             else paisapay_service if _k.startswith("paisapay:")
             else silkpay_service if _k.startswith("silkpay:")
+            else solpay_service if _k.startswith("solpay:")
             else cashfree_service
         )
         try:
@@ -755,6 +794,7 @@ async def submit_gateway_utr(payload: dict, user: CurrentUser):
             cashfree_service.CashfreeError,
             paisapay_service.PaisaPayError,
             silkpay_service.SilkPayError,
+            solpay_service.SolPayError,
         ) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         if outcome in ("credited", "already credited"):
