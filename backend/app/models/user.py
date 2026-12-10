@@ -279,6 +279,12 @@ class User(TimestampMixin):
     # pending orders can still settle). Deposit-only.
     paisapay_token: str | None = None
     paisapay_secret: str | None = None
+    # Per-admin SilkPay merchant (services/silkpay_service.py): when both are
+    # set, ALL of this admin's online deposits go to SilkPay - it takes
+    # precedence over PaisaPay (whose keys stay only so its old pending
+    # orders can still settle). Deposit-only.
+    silkpay_mid: str | None = None
+    silkpay_secret: str | None = None
     # BROKER converted into its own ADMIN (and closed): its old referral links
     # (`?ref=<BRK code>`) sign new users up under that admin. Without it they
     # matched no active broker and landed in the super-admin pool.

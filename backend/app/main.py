@@ -27,6 +27,7 @@ from app.api.v1 import payfromupi_webhook as _pfu_webhook
 from app.api.v1 import univepay_webhook as _univepay_webhook
 from app.api.v1 import monepay_webhook as _monepay_webhook
 from app.api.v1 import paisapay_webhook as _paisapay_webhook
+from app.api.v1 import silkpay_webhook as _silkpay_webhook
 from app.api.v1 import cashfree_webhook as _cashfree_webhook
 from app.api.v1.admin import router as admin_router
 from app.api.v1.user import router as user_router
@@ -845,6 +846,16 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     )
     setattr(app, "_paisapay_reconcile_task", pp_task)
 
+    # SilkPay: same status-API poll (no-op until an admin has keys).
+    from app.services.silkpay_service import deposit_reconcile_loop as _sp_loop
+    sp_task: _asyncio.Task = _asyncio.create_task(
+        _supervise(
+            "silkpay_deposit_reconcile",
+            _leader_only("silkpay_deposit_reconcile", _sp_loop, interval_sec=60.0),
+        )
+    )
+    setattr(app, "_silkpay_reconcile_task", sp_task)
+
     # Cashfree payment links: same status-API poll (no-op until an admin has keys).
     from app.services.cashfree_service import deposit_reconcile_loop as _cf_loop
     cf_task: _asyncio.Task = _asyncio.create_task(
@@ -1439,6 +1450,7 @@ app.include_router(_okpay_webhook.router, prefix="/api/v1")
 app.include_router(_univepay_webhook.router, prefix="/api/v1")
 app.include_router(_monepay_webhook.router, prefix="/api/v1")
 app.include_router(_paisapay_webhook.router, prefix="/api/v1")
+app.include_router(_silkpay_webhook.router, prefix="/api/v1")
 app.include_router(_cashfree_webhook.router, prefix="/api/v1")
 app.include_router(ws_router)
 
