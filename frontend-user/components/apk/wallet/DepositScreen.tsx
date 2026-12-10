@@ -123,6 +123,29 @@ export function ApkDepositScreen() {
     );
   }
 
+  // deposit-mode decides online gateway vs manual QR: if it failed (e.g. a
+  // slow network), say so - never fall back to the manual QR form.
+  if (!depMode) {
+    return (
+      <Screen>
+        <button type="button" aria-label="Back" onClick={leave} className="self-start py-2.5 text-apk-text">
+          <IoChevronBack size={22} />
+        </button>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center">
+          <IoWalletOutline size={44} className="text-apk-muted" />
+          <p className="text-[14px] text-apk-muted">Couldn&apos;t load payment options. Check your connection and try again.</p>
+          <button
+            type="button"
+            onClick={() => depModeQ.refetch()}
+            className="py-2.5 text-[14px] font-bold text-apk-primary"
+          >
+            Retry
+          </button>
+        </div>
+      </Screen>
+    );
+  }
+
   // The admin has switched user-side deposits OFF: funds come from the admin.
   if (depMode?.deposits_enabled === false) {
     return (

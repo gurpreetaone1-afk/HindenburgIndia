@@ -204,12 +204,13 @@ export function AddFundsWizard({
   // GATEWAY when the user's owning admin has the payment gateway on. The
   // manual QR + screenshot path below is untouched and still used for
   // MANUAL, so nothing changes for admins who haven't enabled it.
-  const { data: depMode } = useQuery({
+  const depModeQ = useQuery({
     queryKey: ["deposit-mode"],
     queryFn: () => WalletAPI.depositMode(),
     staleTime: 60_000,
     enabled: open,
   });
+  const depMode = depModeQ.data;
   const isGateway = depMode?.mode === "GATEWAY";
   // The super admin's users can be offered two gateways (Gateway 1 / 2) and
   // pick one; everyone else gets their admin's single gateway.
@@ -269,6 +270,36 @@ export function AddFundsWizard({
   // Demo users cannot deposit — block at wizard level as a safety net
   if (user?.is_demo) {
     return <DemoUpgradeDialog open={open} onClose={onClose} />;
+  }
+
+  // deposit-mode decides online gateway vs manual QR. Until it answers (or if
+  // it failed, e.g. a slow network) show that, never the manual QR form - a
+  // gateway admin's user used to land on "No payment account configured".
+  if (!depMode) {
+    return (
+      <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+        <DialogContent className="max-w-sm text-center">
+          <DialogHeader className="items-center gap-2">
+            <DialogTitle className="text-lg">Add funds</DialogTitle>
+            <DialogDescription className="text-sm leading-relaxed">
+              {depModeQ.isError
+                ? "Couldn't load payment options. Check your connection and try again."
+                : "Loading payment options…"}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-col gap-2 sm:flex-col">
+            {depModeQ.isError && (
+              <Button className="w-full" onClick={() => depModeQ.refetch()}>
+                Retry
+              </Button>
+            )}
+            <Button variant="ghost" className="w-full" onClick={onClose}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
   }
 
   // The admin has switched user-side deposits OFF: funds come from the admin.
