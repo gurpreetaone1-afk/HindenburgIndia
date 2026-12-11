@@ -11,7 +11,8 @@ import { useQuery } from "@tanstack/react-query";
 import { IoArrowBack, IoCloseCircle, IoSearch } from "react-icons/io5";
 import { InstrumentAPI } from "@/lib/api";
 import { Chip, Spinner } from "@/components/apk/ui";
-import { InstrumentRow, pickQuote, useLiveQuotes } from "./InstrumentRow";
+import { InstrumentRow } from "./InstrumentRow";
+import { expiryLabel } from "./format";
 import { useFavorites } from "./useFavorites";
 
 const SEGMENTS: { key: string; label: string; segment?: string; exchange?: string; match?: RegExp }[] = [
@@ -69,8 +70,6 @@ function SearchOverlayBody({ onClose }: { onClose: () => void }) {
     if (!seg.match) return raw;
     return raw.filter((it) => seg.match!.test(it.symbol ?? "") || seg.match!.test(it.name ?? "") || seg.match!.test(it.trading_symbol ?? ""));
   }, [data, seg, hasFilter]);
-
-  const live = useLiveQuotes(useMemo(() => rows.map((r) => String(r.token)), [rows]));
 
   const openTerminal = useCallback(
     (token: string) => {
@@ -133,17 +132,15 @@ function SearchOverlayBody({ onClose }: { onClose: () => void }) {
           )
         ) : (
           rows.map((it) => {
+            // Name-only results: no quotes / live subscription per search hit.
             const token = String(it.token);
-            const p = pickQuote(live, token);
             return (
               <InstrumentRow
                 key={token}
                 token={token}
                 symbol={it.symbol}
                 name={it.name}
-                bid={p.bid}
-                ask={p.ask}
-                changePct={p.changePct}
+                subtitle={[it.exchange, expiryLabel(it.expiry)].filter(Boolean).join(" · ")}
                 starred={fav.isFav(token)}
                 onToggleStar={fav.toggle}
                 onPress={openTerminal}

@@ -18,6 +18,14 @@ export function signed(v: number | null | undefined, dp = 2): string {
   return `${v > 0 ? "+" : ""}${v.toFixed(dp)}`;
 }
 
+const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+
+/** "2026-06-26" → "26-JUN-2026" (F&O blotter style); "" when there is no expiry. */
+export function expiryLabel(raw: unknown): string {
+  const [y, m, d] = String(raw ?? "").slice(0, 10).split("-");
+  return y && d && MONTHS[Number(m) - 1] ? `${d}-${MONTHS[Number(m) - 1]}-${y}` : "";
+}
+
 /** Display LTP: live tick, else the backend's last-known (Redis mdlast) price. */
 export function quoteLtp(q: { ltp?: unknown; last_ltp?: unknown } | undefined): number | null {
   return livePrice(q?.ltp) ?? livePrice(q?.last_ltp);

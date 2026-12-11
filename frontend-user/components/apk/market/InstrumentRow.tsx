@@ -62,9 +62,12 @@ interface Props {
   token: string;
   symbol: string;
   name?: string;
-  bid: number | null;
-  ask: number | null;
-  changePct: number | null;
+  /** Leave bid/ask/changePct out for a name-only row (search results): no
+   *  price column, `subtitle` (exchange · expiry) on the second line. */
+  bid?: number | null;
+  ask?: number | null;
+  changePct?: number | null;
+  subtitle?: string;
   starred?: boolean;
   onToggleStar?: (token: string) => void;
   trailing?: "add" | "remove" | null;
@@ -78,7 +81,8 @@ export const InstrumentRow = memo(function InstrumentRow({
   name,
   bid,
   ask,
-  changePct,
+  changePct = null,
+  subtitle,
   starred,
   onToggleStar,
   trailing,
@@ -106,14 +110,20 @@ export const InstrumentRow = memo(function InstrumentRow({
     >
       <div className="min-w-0 flex-1 pr-2">
         <div className="truncate text-[15px] font-semibold text-apk-text">{symbol}</div>
-        <div className={cn("mt-[3px] text-[12px] font-semibold tabular-nums", tone)}>
-          {changePct != null ? `${signed(changePct)}%` : " "}
+        {subtitle !== undefined ? (
+          <div className="mt-[3px] truncate text-[12px] text-apk-muted">{subtitle || " "}</div>
+        ) : (
+          <div className={cn("mt-[3px] text-[12px] font-semibold tabular-nums", tone)}>
+            {changePct != null ? `${signed(changePct)}%` : " "}
+          </div>
+        )}
+      </div>
+      {bid !== undefined || ask !== undefined ? (
+        <div className="flex min-w-[100px] flex-col items-end">
+          <span className="text-[14px] font-bold tabular-nums text-apk-sell">{fixed(bid ?? null, dp)}</span>
+          <span className="mt-0.5 text-[14px] font-bold tabular-nums text-apk-buy">{fixed(ask ?? null, dp)}</span>
         </div>
-      </div>
-      <div className="flex min-w-[100px] flex-col items-end">
-        <span className="text-[14px] font-bold tabular-nums text-apk-sell">{fixed(bid, dp)}</span>
-        <span className="mt-0.5 text-[14px] font-bold tabular-nums text-apk-buy">{fixed(ask, dp)}</span>
-      </div>
+      ) : null}
       {onToggleStar ? (
         <button
           type="button"

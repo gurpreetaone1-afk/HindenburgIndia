@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { useApkTradeSheet } from "@/components/apk/trade/TradeSheetProvider";
 import { InstrumentRow, pickQuote, useLiveQuotes } from "./InstrumentRow";
 import { useFavorites } from "./useFavorites";
+import { expiryLabel } from "./format";
 
 interface Bucket {
   key: string;
@@ -148,7 +149,8 @@ function FavList({ q, fav, onTap }: { q: string; fav: Fav; onTap: OnTap }) {
     queryKey: ["watchlist-quotes", activeWl?.id],
     queryFn: () => MarketwatchAPI.quotes(activeWl!.id),
     enabled: !!activeWl?.id,
-    refetchInterval: 3000,
+    // Backup only: prices stream live over the WS (useLiveQuotes below).
+    refetchInterval: 10_000,
     staleTime: 2000,
     refetchOnWindowFocus: false,
     placeholderData: (prev) => prev,
@@ -238,11 +240,19 @@ function ManagedSegmentList({ bucket, q, fav, onTap }: SegListProps) {
   const rows = useMemo(
     () =>
       showingSearch
-        ? (search.data ?? []).map((s: any) => ({ token: String(s.token), symbol: s.symbol, name: s.name }))
-        : (items.data ?? []).map((it) => ({ token: String(it.instrument_token), symbol: it.symbol, name: it.name })),
+        ? (search.data ?? []).map((s: any) => ({
+            token: String(s.token),
+            symbol: s.symbol,
+            name: s.name,
+            subtitle: [s.exchange, expiryLabel(s.expiry)].filter(Boolean).join(" · "),
+          }))
+        : (items.data ?? []).map((it) => ({ token: String(it.instrument_token), symbol: it.symbol, name: it.name, subtitle: undefined })),
     [showingSearch, search.data, items.data],
   );
-  const live = useLiveQuotes(useMemo(() => rows.map((r) => r.token), [rows]));
+  // Search hits are a name-only picker: no quotes, no live subscription
+  // (each one would start an upstream feed subscription). Prices start once
+  // the instrument is added to the list.
+  const live = useLiveQuotes(useMemo(() => (showingSearch ? [] : rows.map((r) => r.token)), [showingSearch, rows]));
 
   const onTrailing = useCallback(
     async (token: string, symbol: string) => {
@@ -273,16 +283,17 @@ function ManagedSegmentList({ bucket, q, fav, onTap }: SegListProps) {
   return (
     <>
       {rows.map((r) => {
-        const p = pickQuote(live, r.token);
+        const p = showingSearch ? null : pickQuote(live, r.token);
         return (
           <InstrumentRow
             key={r.token}
             token={r.token}
             symbol={r.symbol}
             name={r.name || r.symbol}
-            bid={p.bid}
-            ask={p.ask}
-            changePct={p.changePct}
+            bid={p?.bid}
+            ask={p?.ask}
+            changePct={p?.changePct}
+            subtitle={r.subtitle}
             starred={fav.isFav(r.token)}
             onToggleStar={fav.toggle}
             trailing={showingSearch ? (addedTokens.has(r.token) ? null : "add") : "remove"}
