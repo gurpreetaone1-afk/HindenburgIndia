@@ -48,6 +48,8 @@ export type Branding = {
   user_code: string;
   brand_name: string | null;
   logo_url: string | null;
+  /** Square mark for app icon / favicon; falls back to logo_url. */
+  icon_url?: string | null;
   custom_domain: string | null;
   custom_domain_status: string | null;
   /** false = login-only brand: no register, no demo, no landing page. */
@@ -201,7 +203,7 @@ function applyBrandingChrome(brand: Branding | null): void {
   // favicon, full-bleed for apple-touch-icon): the raw transparent logo
   // vanished on dark browser tabs, and iOS filled its transparency black.
   const code = brand?.user_code ? encodeURIComponent(brand.user_code) : null;
-  const lv = encodeURIComponent(brand?.logo_url?.split("/").pop() ?? "");
+  const lv = encodeURIComponent((brand?.icon_url || brand?.logo_url)?.split("/").pop() ?? "");
   const targetHref = brand?.logo_url
     ? code
       ? `/api/brand-icon?u=${code}&v=round&s=192&lv=${lv}`

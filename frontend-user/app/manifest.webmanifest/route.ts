@@ -54,6 +54,7 @@ type ResolvedBrand = {
   user_code: string;
   brand_name: string | null;
   logo_url: string | null;
+  icon_url: string | null;
 };
 
 async function fetchBrandingByCode(userCode: string): Promise<ResolvedBrand | null> {
@@ -70,6 +71,7 @@ async function fetchBrandingByCode(userCode: string): Promise<ResolvedBrand | nu
       user_code: String(data.user_code ?? userCode),
       brand_name: data.brand_name ?? null,
       logo_url: data.logo_url ?? null,
+      icon_url: data.icon_url ?? null,
     };
   } catch {
     return null;
@@ -91,6 +93,7 @@ async function fetchBrandingByDomain(domain: string): Promise<ResolvedBrand | nu
       user_code: String(data.user_code),
       brand_name: data.brand_name ?? null,
       logo_url: data.logo_url ?? null,
+      icon_url: data.icon_url ?? null,
     };
   } catch {
     return null;
@@ -110,7 +113,8 @@ function buildBrandedManifest(b: ResolvedBrand): Record<string, unknown> {
   // padded maskable one so Android's icon/splash mask never cuts the logo.
   // `lv` = the logo file name, so a new logo is a new icon URL and installed
   // apps pick it up on Chrome's next manifest update check.
-  const lv = b.logo_url ? encodeURIComponent(b.logo_url.split("/").pop() ?? "") : "";
+  const iconSrc = b.icon_url || b.logo_url;
+  const lv = iconSrc ? encodeURIComponent(iconSrc.split("/").pop() ?? "") : "";
   const proxyIcon = `/api/brand-icon?u=${encodeURIComponent(code)}&lv=${lv}`;
   const brandedIcons = [
     { src: `${proxyIcon}&v=round`, sizes: "512x512", type: "image/png", purpose: "any" },

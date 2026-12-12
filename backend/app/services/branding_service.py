@@ -138,6 +138,7 @@ def to_branding_payload(admin: User) -> dict:
         "user_code": admin.user_code,
         "brand_name": admin.brand_name,
         "logo_url": admin.logo_url,
+        "icon_url": admin.icon_url,
         "custom_domain": admin.custom_domain,
         "custom_domain_status": admin.custom_domain_status,
         "custom_domain_last_error": admin.custom_domain_last_error,

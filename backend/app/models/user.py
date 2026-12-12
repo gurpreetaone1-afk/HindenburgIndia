@@ -370,6 +370,9 @@ class User(TimestampMixin):
     #     ship.
     brand_name: str | None = None
     logo_url: str | None = None  # "/uploads/logos/logo-<admin_id>-<ts>.png"
+    # Square mark for the app icon / favicon (e.g. the emblem cut from a wide
+    # logo, which is unreadable at 16 px). None = icons use logo_url.
+    icon_url: str | None = None
 
     # Custom domain (sparse-unique — see Settings.indexes). Stored
     # lowercased, no scheme: "mybroker.com".

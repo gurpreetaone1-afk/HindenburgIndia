@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
       return new Response("Branding not found", { status: 404 });
     }
     const json = await brandRes.json();
-    const logoUrl = json?.data?.logo_url;
+    const logoUrl = json?.data?.icon_url || json?.data?.logo_url;
     if (!logoUrl) {
       return new Response("No logo configured", { status: 404 });
     }
