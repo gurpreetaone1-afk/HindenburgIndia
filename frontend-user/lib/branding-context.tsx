@@ -197,9 +197,17 @@ function applyBrandingChrome(brand: Branding | null): void {
   //      the stash.
   const head = document.head;
   if (!head) return;
+  // Same-origin white-plate PNGs from api/brand-icon (round for the tab
+  // favicon, full-bleed for apple-touch-icon): the raw transparent logo
+  // vanished on dark browser tabs, and iOS filled its transparency black.
+  const code = brand?.user_code ? encodeURIComponent(brand.user_code) : null;
+  const lv = encodeURIComponent(brand?.logo_url?.split("/").pop() ?? "");
   const targetHref = brand?.logo_url
-    ? `${API_URL}${brand.logo_url}`
+    ? code
+      ? `/api/brand-icon?u=${code}&v=round&s=192&lv=${lv}`
+      : `${API_URL}${brand.logo_url}`
     : null;
+  const appleHref = targetHref && code ? `/api/brand-icon?u=${code}&v=maskable&s=192&lv=${lv}` : null;
   const allIcons = head.querySelectorAll<HTMLLinkElement>(
     'link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]',
   );
@@ -212,11 +220,6 @@ function applyBrandingChrome(brand: Branding | null): void {
   // browsers DO pick up the swap on the next favicon read (tab focus,
   // navigation, or manual refresh). For immediate visual swap we
   // append a non-managed extra <link> below.
-  // iOS "Add to Home Screen" takes apple-touch-icon and fills transparency
-  // with black, so it gets the same-origin white-plate PNG, not the raw logo.
-  const appleHref = targetHref && brand?.user_code
-    ? `/api/brand-icon?u=${encodeURIComponent(brand.user_code)}&v=maskable&s=192&lv=${encodeURIComponent(brand.logo_url?.split("/").pop() ?? "")}`
-    : null;
   allIcons.forEach((el) => {
     if (!el.dataset.brandingOriginal) {
       el.dataset.brandingOriginal = el.getAttribute("href") || "";
@@ -252,7 +255,7 @@ function applyBrandingChrome(brand: Branding | null): void {
       link.rel = "icon";
       link.href = targetHref;
       if (targetHref.endsWith(".svg")) link.type = "image/svg+xml";
-      else if (targetHref.endsWith(".png")) link.type = "image/png";
+      else if (targetHref.endsWith(".png") || targetHref.startsWith("/api/brand-icon")) link.type = "image/png";
       else if (targetHref.endsWith(".webp")) link.type = "image/webp";
       else if (targetHref.endsWith(".jpg") || targetHref.endsWith(".jpeg"))
         link.type = "image/jpeg";
