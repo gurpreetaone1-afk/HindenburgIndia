@@ -21,11 +21,17 @@ import { ImageResponse } from "next/og";
  *     white corners on the installed app's icon + splash.
  * `&s=192` sizes the PNG (default 512).
  */
-const APP_BG = "#0a0a0a"; // manifest background_color
+// White plate behind the logo: tenant logos are drawn for white (dark or
+// coloured text on transparent) and vanished on the old black icon.
+const ICON_BG = "#ffffff";
 
 export const dynamic = "force-dynamic";
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
+// Server-side calls go straight to the backend (API_INTERNAL_URL, e.g.
+// http://127.0.0.1:8000) instead of out through Cloudflare and back: when the
+// CDN is slow the icon/manifest fetch timed out, the PWA stopped being
+// installable and the Install button fell back to the manual steps.
+const API_BASE = (process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
 
 export async function GET(req: NextRequest) {
   const userCode = (req.nextUrl.searchParams.get("u") || "").trim().toUpperCase();
@@ -69,7 +75,7 @@ export async function GET(req: NextRequest) {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              background: variant === "maskable" ? APP_BG : "transparent",
+              background: variant === "maskable" ? ICON_BG : "transparent",
             }}
           >
             <div
@@ -81,6 +87,7 @@ export async function GET(req: NextRequest) {
                 justifyContent: "center",
                 borderRadius: "50%",
                 overflow: "hidden",
+                background: ICON_BG,
               }}
             >
               {/* 5% larger than the circle: trims the thin margin most

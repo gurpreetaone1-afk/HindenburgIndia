@@ -212,13 +212,19 @@ function applyBrandingChrome(brand: Branding | null): void {
   // browsers DO pick up the swap on the next favicon read (tab focus,
   // navigation, or manual refresh). For immediate visual swap we
   // append a non-managed extra <link> below.
+  // iOS "Add to Home Screen" takes apple-touch-icon and fills transparency
+  // with black, so it gets the same-origin white-plate PNG, not the raw logo.
+  const appleHref = targetHref && brand?.user_code
+    ? `/api/brand-icon?u=${encodeURIComponent(brand.user_code)}&v=maskable&s=192&lv=${encodeURIComponent(brand.logo_url?.split("/").pop() ?? "")}`
+    : null;
   allIcons.forEach((el) => {
     if (!el.dataset.brandingOriginal) {
       el.dataset.brandingOriginal = el.getAttribute("href") || "";
     }
     if (targetHref) {
-      if (el.getAttribute("href") !== targetHref) {
-        el.setAttribute("href", targetHref);
+      const href = el.rel === "apple-touch-icon" && appleHref ? appleHref : targetHref;
+      if (el.getAttribute("href") !== href) {
+        el.setAttribute("href", href);
       }
       el.setAttribute("data-branding", "1");
     } else {

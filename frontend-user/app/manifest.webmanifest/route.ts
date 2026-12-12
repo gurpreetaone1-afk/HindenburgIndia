@@ -25,7 +25,11 @@ import { NextRequest } from "next/server";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
+// Server-side calls go straight to the backend (API_INTERNAL_URL, e.g.
+// http://127.0.0.1:8000) instead of out through Cloudflare and back: when the
+// CDN is slow the icon/manifest fetch timed out, the PWA stopped being
+// installable and the Install button fell back to the manual steps.
+const API_BASE = (process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
 
 const PLATFORM_DEFAULT = {
   name: "Hindenburg India",
@@ -104,7 +108,10 @@ function buildBrandedManifest(b: ResolvedBrand): Record<string, unknown> {
   // admin-A doesn't overwrite admin-B on the same origin.
   // PNGs rendered from the logo (see api/brand-icon): round for "any", and a
   // padded maskable one so Android's icon/splash mask never cuts the logo.
-  const proxyIcon = `/api/brand-icon?u=${encodeURIComponent(code)}`;
+  // `lv` = the logo file name, so a new logo is a new icon URL and installed
+  // apps pick it up on Chrome's next manifest update check.
+  const lv = b.logo_url ? encodeURIComponent(b.logo_url.split("/").pop() ?? "") : "";
+  const proxyIcon = `/api/brand-icon?u=${encodeURIComponent(code)}&lv=${lv}`;
   const brandedIcons = [
     { src: `${proxyIcon}&v=round`, sizes: "512x512", type: "image/png", purpose: "any" },
     { src: `${proxyIcon}&v=round&s=192`, sizes: "192x192", type: "image/png", purpose: "any" },
