@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from decimal import Decimal
 from typing import Any
 
@@ -744,6 +745,9 @@ async def force_debit(
             "settlement_outstanding": to_decimal128(new_outstanding),
             "version": (w.version or 0) + 1,
         }
+        if transaction_type == TransactionType.PNL:
+            # Same tracker as adjust(): the whole loss, cash + shortfall.
+            _fields["realized_pnl"] = to_decimal128(sub(w.realized_pnl, amt))
         if _ph is not None:
             _fields["phantom_settlement"] = _ph
         updated = await Wallet.get_motor_collection().find_one_and_update(
@@ -1269,6 +1273,132 @@ async def recompute_used_margin(
         "delta": str(delta),
         "open_positions": len(open_positions),
     }
+
+
+_BROKERAGE_IN_NARRATION = re.compile(r"brokerage ₹(-?[\d,]+(?:\.\d+)?)")
+_SYMBOL_IN_NARRATION = re.compile(r"(?:\bon|^Reopen|^Delete|\bfor (?:BUY|SELL)) ([A-Z0-9][A-Z0-9&_.\-]*)")
+
+
+async def realized_by_symbol(
+    user_id: str | PydanticObjectId,
+    start: Any = None,
+    end: Any = None,
+) -> dict[str, dict[str, Any]]:
+    """Realised P&L + charges per symbol, read from the wallet ledger.
+
+    The ledger is what actually moved the user's money, so the P&L report and
+    the Wallet card's "Realised P&L" (``sync_realized_pnl``) both come from
+    here. Summing ``Trade.pnl_inr`` instead missed every close that has no
+    fill: expiry settlements, weekly settlements (CL97860789: report +7.3 L
+    above the wallet).
+
+    gross   = PNL rows (closes, weekly/expiry settlements) + the shortfall a
+              loss pushed to settlement_outstanding, minus what an admin
+              reopen/delete reversed;
+    charges = CHARGES/BROKERAGE rows (+ their shortfall), minus the brokerage
+              those reversals refunded;
+    closes  = number of PNL rows.
+    REVERSED rows (hidden admin deletes, folded corrections) are skipped, as
+    in the user's transaction list.
+    """
+    from bson import ObjectId
+
+    from app.models.order import Order
+    from app.models.position import Position
+
+    q: dict[str, Any] = {
+        "user_id": PydanticObjectId(user_id),
+        "status": {"$ne": TransactionStatus.REVERSED.value},
+        "transaction_type": {
+            "$in": [
+                TransactionType.PNL.value,
+                TransactionType.CHARGES.value,
+                TransactionType.BROKERAGE.value,
+                TransactionType.REVERSAL.value,
+                TransactionType.SETTLEMENT_OUTSTANDING_BOOKED.value,
+                TransactionType.SETTLEMENT_OUTSTANDING_RECOVERY.value,
+            ]
+        },
+    }
+    if start is not None or end is not None:
+        q["created_at"] = {}
+        if start is not None:
+            q["created_at"]["$gte"] = start
+        if end is not None:
+            q["created_at"]["$lte"] = end
+    rows = await WalletTransaction.get_motor_collection().find(
+        q, {"transaction_type": 1, "amount": 1, "narration": 1, "reference_type": 1, "reference_id": 1}
+    ).sort("created_at", 1).to_list(None)
+
+    def narr(r: dict) -> str:
+        return r.get("narration") or ""
+
+    # REVERSAL / RECOVERY rows count only when they undo a close (admin
+    # reopen/delete); deposit recoveries and other reversals aren't P&L.
+    rows = [
+        r for r in rows
+        if (r["transaction_type"] != TransactionType.REVERSAL.value or "reverse close P&L" in narr(r))
+        and (r["transaction_type"] != TransactionType.SETTLEMENT_OUTSTANDING_RECOVERY.value
+             or "settlement unbooked" in narr(r))
+    ]
+
+    # Symbol of each row: its order (closes, charges) or position (settlements,
+    # reversals); the narration only when that doc is gone.
+    order_ids, pos_ids = set(), set()
+    for r in rows:
+        rid = r.get("reference_id")
+        if rid and ObjectId.is_valid(str(rid)):
+            is_order = str(r.get("reference_type") or "").upper() == "ORDER"
+            (order_ids if is_order else pos_ids).add(ObjectId(str(rid)))
+    symbol_of: dict[str, str] = {}
+    for model, ids in ((Order, order_ids), (Position, pos_ids)):
+        if ids:
+            cur = model.get_motor_collection().find({"_id": {"$in": list(ids)}}, {"instrument.symbol": 1})
+            async for d in cur:
+                symbol_of[str(d["_id"])] = (d.get("instrument") or {}).get("symbol") or ""
+
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        t, n, amt = r["transaction_type"], narr(r), to_decimal(r["amount"])
+        m = _SYMBOL_IN_NARRATION.search(n)
+        sym = symbol_of.get(str(r.get("reference_id"))) or (m.group(1) if m else "Other")
+        a = out.setdefault(sym, {"gross": ZERO, "charges": ZERO, "closes": 0})
+        if t == TransactionType.PNL.value:
+            a["gross"] += amt
+            a["closes"] += 1
+        elif t in (TransactionType.CHARGES.value, TransactionType.BROKERAGE.value):
+            a["charges"] -= amt  # debits are negative
+        elif t == TransactionType.SETTLEMENT_OUTSTANDING_BOOKED.value:
+            # The part of a loss / charge the balance couldn't cover.
+            if n.startswith("Charges"):
+                a["charges"] -= amt
+            else:
+                a["gross"] += amt
+        elif t == TransactionType.SETTLEMENT_OUTSTANDING_RECOVERY.value:
+            a["gross"] += amt  # reopen/delete unwinding that shortfall
+        else:
+            # Admin reopen/delete: one row refunds the close's P&L + brokerage.
+            bm = _BROKERAGE_IN_NARRATION.search(n)
+            brk = to_decimal(bm.group(1).replace(",", "")) if bm else ZERO
+            a["charges"] -= brk
+            a["gross"] += amt - brk
+    return out
+
+
+async def sync_realized_pnl(user_id: str | PydanticObjectId) -> Decimal:
+    """Set ``wallet.realized_pnl`` to the ledger total (``realized_by_symbol``).
+
+    Called after admin reopen/delete, whose REVERSAL rows the incremental
+    tracker in ``adjust`` never saw (CL97860789 read -6,480 low).
+    """
+    # ponytail: unguarded $set — a fill booked during this read can be missed
+    # until the next sync; admin-only path, so acceptable.
+    total = quantize_money(sum((v["gross"] for v in (await realized_by_symbol(user_id)).values()), ZERO))
+    await Wallet.get_motor_collection().update_one(
+        {"user_id": PydanticObjectId(user_id)},
+        {"$set": {"realized_pnl": to_decimal128(total)}, "$inc": {"version": 1}},
+    )
+    return total
 
 
 async def recompute_realized_pnl_for_all() -> dict[str, int]:

@@ -1834,6 +1834,15 @@ async def admin_reopen_position(
                     detail=f"Wallet reversal failed; reopen aborted: {e}",
                 )
 
+    # The REVERSAL above refunds the close's P&L, which adjust()'s realised
+    # tracker never sees: re-derive the Wallet card's figure from the ledger.
+    try:
+        from app.services import wallet_service as _wsync
+
+        await _wsync.sync_realized_pnl(p.user_id)
+    except Exception:
+        logger.exception("reopen_sync_realized_failed", extra={"pos_id": str(p.id)})
+
     # ── 2) Restore the position to OPEN state ───────────────────────
     # Reconstruct quantity from the snapshot we took at open. If
     # `opened_side` is missing (legacy rows), infer from the sign of
@@ -3238,6 +3247,15 @@ async def delete_position(
             )
         except Exception:
             logger.exception("delete_hide_footprint_failed", extra={"pos_id": str(p.id)})
+
+    # The REVERSAL above refunds the close's P&L, which adjust()'s realised
+    # tracker never sees: re-derive the Wallet card's figure from the ledger.
+    try:
+        from app.services import wallet_service as _wsync
+
+        await _wsync.sync_realized_pnl(p.user_id)
+    except Exception:
+        logger.exception("delete_sync_realized_failed", extra={"pos_id": str(p.id)})
 
     instrument_token = p.instrument.token
     segment_type = p.segment_type

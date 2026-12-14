@@ -22,6 +22,8 @@ router = APIRouter(prefix="/reports", tags=["user-reports"])
 
 
 async def _pnl_payload(user, from_date: datetime | None, to_date: datetime | None) -> dict:
+    from app.services import wallet_service
+
     f = from_date or (now_utc() - timedelta(days=30))
     t = to_date or now_utc()
     trades = await Trade.find(
@@ -30,42 +32,36 @@ async def _pnl_payload(user, from_date: datetime | None, to_date: datetime | Non
         Trade.executed_at <= t,
     ).sort("+executed_at").to_list()
 
+    # Realised P&L + charges come from the wallet ledger (the rows that moved
+    # the money — same source as the Wallet card), NOT Σ Trade.pnl_inr: that
+    # missed every close without a fill (expiry / weekly settlement), and its
+    # "gross" (= net + every fill's charges) was off by the opening legs.
+    # CL97860789 read +7.3 L above the wallet. Fills only supply the buy/sell
+    # volume columns of the PDF.
+    ledger = await wallet_service.realized_by_symbol(user.id, f, t)
+
+    def blank(sym: str) -> dict[str, Any]:
+        return {
+            "symbol": sym, "buy_qty": 0, "sell_qty": 0, "buy_value": 0.0, "sell_value": 0.0,
+            "charges": 0.0, "realized_net": 0.0, "pnl": 0.0, "gross": 0.0, "closes": 0,
+        }
+
+    by_symbol: dict[str, dict[str, Any]] = {}
+    for sym, v in ledger.items():
+        agg = by_symbol.setdefault(sym, blank(sym))
+        agg["gross"] = round(float(v["gross"]), 2)
+        agg["charges"] = round(float(v["charges"]), 2)
+        agg["realized_net"] = agg["pnl"] = round(float(v["gross"] - v["charges"]), 2)
+        agg["closes"] = v["closes"]
+
     total_buy = 0.0
     total_sell = 0.0
-    total_charges = 0.0
-    # Canonical realised P&L = Σ Trade.pnl_inr — the matching engine sets it on
-    # CLOSING fills only, already FIFO quantity-matched against the opening
-    # fills and net of brokerage. The OLD formula (Σ sell_value − Σ buy_value)
-    # was WRONG whenever buy_qty ≠ sell_qty (open / partially-open / reopened
-    # positions): the unmatched opening leg's WHOLE notional surfaced as a
-    # phantom loss. CL29519361 SENSEX (1240 bought / 1040 sold) read −₹1.55 Cr
-    # instead of its real realised. Summing pnl_inr makes this report agree
-    # with the admin Position-mgmt + Accounts cards (which use the same field),
-    # so every page finally shows the same number.
-    total_realized_net = 0.0
-    by_symbol: dict[str, dict[str, Any]] = {}
     for tr in trades:
-        # Skip closes an admin REOPEN/DELETE later undid — the admin cards net
-        # these out via the reversal correction, so skipping them here keeps
-        # the user report in lockstep with Position-mgmt / Accounts.
+        # Closes an admin REOPEN later undid — their ledger rows are reversed too.
         if getattr(tr, "superseded_by_reopen", False):
             continue
-        sym = tr.instrument.symbol
+        agg = by_symbol.setdefault(tr.instrument.symbol, blank(tr.instrument.symbol))
         v = float(str(tr.value))
-        c = float(str(tr.total_charges))
-        total_charges += c
-        agg = by_symbol.setdefault(
-            sym,
-            {
-                "symbol": sym,
-                "buy_qty": 0,
-                "sell_qty": 0,
-                "buy_value": 0.0,
-                "sell_value": 0.0,
-                "charges": 0.0,
-                "realized_net": 0.0,
-            },
-        )
         if tr.action.value == "BUY":
             agg["buy_qty"] += tr.quantity
             agg["buy_value"] += v
@@ -74,17 +70,10 @@ async def _pnl_payload(user, from_date: datetime | None, to_date: datetime | Non
             agg["sell_qty"] += tr.quantity
             agg["sell_value"] += v
             total_sell += v
-        agg["charges"] += c
-        if tr.pnl_inr is not None:
-            p = float(str(tr.pnl_inr))
-            agg["realized_net"] += p
-            total_realized_net += p
-        # Per-symbol NET P&L = canonical realised (net of brokerage).
-        agg["pnl"] = round(agg["realized_net"], 2)
 
-    net = round(total_realized_net, 2)                  # NET P&L (after brokerage)
-    charges = round(total_charges, 2)
-    realized = round(total_realized_net + charges, 2)   # GROSS P&L (before brokerage)
+    realized = round(sum(float(v["gross"]) for v in ledger.values()), 2)   # GROSS (before charges)
+    charges = round(sum(float(v["charges"]) for v in ledger.values()), 2)
+    net = round(realized - charges, 2)                                        # NET (after charges)
     by_symbol_rows = list(by_symbol.values())
     return {
         "from": f,
@@ -97,26 +86,17 @@ async def _pnl_payload(user, from_date: datetime | None, to_date: datetime | Non
         "total_charges": charges,
         "net_pnl": net,
         "by_symbol": by_symbol_rows,
-        # APK-facing field names — match the PnlReport TypeScript schema in
-        # setupfx-ind_apk/src/features/reports/api/reports.api.ts. Without
-        # these the mobile P&L screen reads `undefined` for every total
-        # and renders all ₹0.00 even when trades exist.
+        # APK-facing field names (PnlReport schema of the app's reports.api.ts).
         "rows": [
             {
                 "symbol": r["symbol"],
-                "net_pnl": round(float(r.get("realized_net") or 0), 2),
-                # Gross (before brokerage) = net realised + this symbol's charges.
-                # NOT (sell_value − buy_value) — that was the phantom-notional bug
-                # on unmatched buy/sell quantities.
-                "realized_pnl": round(
-                    float(r.get("realized_net") or 0) + float(r.get("charges") or 0),
-                    2,
-                ),
-                "brokerage": round(float(r.get("charges") or 0), 2),
-                "trades": int((r.get("buy_qty") or 0) + (r.get("sell_qty") or 0) > 0)
-                + 0,  # at least 1 if any qty
+                "net_pnl": r["realized_net"],
+                "realized_pnl": r["gross"],
+                "brokerage": r["charges"],
+                "trades": r["closes"],
             }
             for r in by_symbol_rows
+            if r["closes"] or r["gross"] or r["charges"]
         ],
         "total_realized": realized,
         "total_unrealized": 0.0,
