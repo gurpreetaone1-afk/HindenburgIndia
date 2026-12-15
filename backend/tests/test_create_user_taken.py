@@ -12,7 +12,7 @@ TAKEN = SimpleNamespace(id="u1", user_code="CL1", full_name="Bapu", email="other
 
 
 async def _call(monkeypatch, role, in_scope):
-    async def find_taken(_e, _m):
+    async def find_taken(_e, _m, **_scope):
         return TAKEN
 
     async def scope(_admin, _uid):

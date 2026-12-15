@@ -100,6 +100,15 @@ class AccountInactiveError(AuthError):
     message = "Your account is not active"
 
 
+class WrongSiteError(AuthError):
+    """Client account belongs to another login site (its admin's domain).
+    Own code so the APK shows the message instead of "Invalid email or password"."""
+
+    code = "WRONG_SITE"
+    status_code = status.HTTP_403_FORBIDDEN
+    message = "This account belongs to another site"
+
+
 class InsufficientPermissionsError(AppError):
     code = "FORBIDDEN"
     status_code = status.HTTP_403_FORBIDDEN

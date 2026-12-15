@@ -164,7 +164,7 @@ def _document_models() -> list[type["Document"]]:
 # Bump this whenever a NEW one-time destructive schema heal is added below,
 # so the barrier re-runs once for the new migration instead of being
 # permanently short-circuited by a prior run's `done` marker.
-_SCHEMA_HEAL_LOCK_ID = "settlement_index_heal_v1"
+_SCHEMA_HEAL_LOCK_ID = "settlement_index_heal_v2"  # v2: users email_1 / mobile_1
 # A leader that claimed the lock but never set `done` (crashed / SIGKILL
 # mid-heal) is considered stale after this long and another worker reclaims.
 _SCHEMA_HEAL_STALE_AFTER = timedelta(seconds=120)
@@ -191,6 +191,8 @@ async def _do_index_heal(db: AsyncIOMotorDatabase) -> None:
     _legacy_idx = {
         "settlement_batches": ("week_key_1",),
         "position_settlements": ("batch_id_1_old_position_id_1",),
+        # Global-unique email / mobile → unique per login site (user model).
+        "users": ("email_1", "mobile_1"),
     }
     for coll_name, legacy_names in _legacy_idx.items():
         if coll_name not in existing_colls:

@@ -12,17 +12,21 @@ import logging
 import secrets
 from typing import Literal
 
+from beanie import PydanticObjectId
+
 from app.core.config import settings
 from app.core.exceptions import (
     AccountBlockedError,
     AccountInactiveError,
     AppError,
+    ConflictError,
     InvalidCredentialsError,
     LoginOtpInvalidError,
     LoginOtpRequiredError,
     TokenInvalidError,
     TwoFAInvalidError,
     TwoFARequiredError,
+    WrongSiteError,
 )
 from app.core.redis_client import cache_get, cache_set, get_redis
 from app.core.security import (
@@ -83,8 +87,23 @@ async def authenticate(
     ip: str,
     user_agent: str | None,
     login_otp_code: str | None = None,
+    site_admin_id: PydanticObjectId | None = None,
 ) -> TokenPair:
-    user = await user_service.find_by_identifier(identifier)
+    # Admin panel: staff only, wherever they are. User app: staff, plus the
+    # client account of THIS login site (user_service "Login sites").
+    if audience == "admin":
+        found = [u for u in await user_service.find_for_login(identifier, None) if u.role != UserRole.CLIENT]
+    else:
+        found = await user_service.find_for_login(identifier, site_admin_id)
+        if not found and site_admin_id is None:
+            await _point_to_own_site(identifier, password)
+    if len(found) > 1:
+        # Only after a domain is disconnected can one site hold two accounts
+        # for a login; the password decides, else the user must ask support.
+        found = [u for u in found if verify_password(password, u.password_hash)]
+        if len(found) > 1:
+            raise ConflictError("More than one account uses this login. Please contact support.")
+    user = found[0] if found else None
     if user is None:
         raise InvalidCredentialsError()
 
@@ -212,7 +231,32 @@ def _user_to_auth_out(user: User) -> AuthUserOut:
 REFRESH_ROTATION_GRACE_SEC = 60
 
 
-async def refresh_tokens(refresh_token: str) -> TokenPair:
+async def _point_to_own_site(identifier: str, password: str) -> None:
+    """Platform / APK login of a client whose admin has its own domain: with
+    the right password, say where to sign in (never on an admin's domain —
+    that would send one admin's visitors to another)."""
+    from app.services import branding_service
+
+    for u in await User.find(
+        {"$and": [user_service.identifier_filter(identifier), {"role": UserRole.CLIENT.value}]}
+    ).to_list():
+        domain = await branding_service.brand_domain_for_user(u)
+        if domain and verify_password(password, u.password_hash):
+            raise WrongSiteError(f"Your account is on {domain}. Please log in at https://{domain}")
+
+
+async def assert_client_site(user: User, site_admin_id: PydanticObjectId | None) -> None:
+    """A client's session only works on its own login site. The shared demo
+    account is opened from every site, so it is exempt."""
+    if user.role != UserRole.CLIENT or user.is_demo:
+        return
+    site = await user_service.client_site_filter(site_admin_id)
+    if not await User.find_one({"$and": [{"_id": user.id}, site]}):
+        raise TokenInvalidError("This account belongs to another site. Please log in there.")
+
+
+async def refresh_tokens(refresh_token: str, *, site_admin_id: PydanticObjectId | None = None,
+                         check_site: bool = False) -> TokenPair:
     payload = decode_token(refresh_token, expected_type="refresh")
     user_id = payload.get("sub")
     jti = payload.get("jti")
@@ -232,6 +276,8 @@ async def refresh_tokens(refresh_token: str) -> TokenPair:
         user = await user_service.get_user_or_404(record.get("user_id") or user_id)
         if user.status != UserStatus.ACTIVE:
             raise AccountInactiveError()
+        if check_site:
+            await assert_client_site(user, site_admin_id)
         return TokenPair(
             access_token=record["rotated_to_access"],
             refresh_token=record["rotated_to_refresh"],
@@ -242,6 +288,8 @@ async def refresh_tokens(refresh_token: str) -> TokenPair:
     user = await user_service.get_user_or_404(user_id)
     if user.status != UserStatus.ACTIVE:
         raise AccountInactiveError()
+    if check_site:
+        await assert_client_site(user, site_admin_id)
 
     access = create_access_token(
         user_id=user.id, role=user.role.value, extra={"ver": int(user.token_version or 0)}

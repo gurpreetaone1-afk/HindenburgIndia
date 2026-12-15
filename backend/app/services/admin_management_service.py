@@ -334,6 +334,13 @@ async def reassign_user(
         sa = await _get_sub_admin_or_404(new_sub_admin_id)
         new_oid = sa.id
 
+    # A broker carries its whole downline along; nobody may land on a login
+    # site that already has an account with their email / mobile.
+    moving = [target]
+    if target.role == UserRole.BROKER:
+        moving += await User.find({"broker_ancestry": target.id}).to_list()
+    await user_service.ensure_site_free(moving, new_oid)
+
     old = str(target.assigned_admin_id) if target.assigned_admin_id else None
     target.assigned_admin_id = new_oid
     # Stamp transfer telemetry so the destination dashboard can render
@@ -418,6 +425,7 @@ async def delete_sub_admin(
     sa = await _get_sub_admin_or_404(sub_admin_id)
 
     # Reassign assigned users back to platform pool
+    await user_service.ensure_site_free(await User.find({"assigned_admin_id": sa.id}).to_list(), None)
     coll = User.get_motor_collection()
     await coll.update_many(
         {"assigned_admin_id": sa.id},

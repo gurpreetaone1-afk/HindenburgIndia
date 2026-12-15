@@ -13,13 +13,11 @@
  *          /user/users/me/branding (returns admin's brand).
  *        - Else → no branding, render default platform UI.
  *
- *   2. POST-LOGIN REDIRECT (gated, never fires for legacy users) —
- *      A user whose `signup_origin` is BRANDED_REFERRAL or
- *      CUSTOM_DOMAIN AND whose admin has a READY custom_domain gets
- *      redirected from `hindenburgindia.live/dashboard` to
- *      `https://<admin.custom_domain>/dashboard#wl=<session>`.
- *      Existing 10k users have `signup_origin = null` → this path is
- *      physically unreachable for them.
+ *   2. POST-LOGIN REDIRECT — a user whose admin has a READY
+ *      custom_domain is moved from `hindenburgindia.live/dashboard` to
+ *      `https://<admin.custom_domain>/dashboard#wl=<session>`: their
+ *      account only works on that domain (backend user_service "Login
+ *      sites"; refresh from the platform is refused).
  *
  *   3. APPLY favicon + title — runs whenever the resolved brand
  *      changes. Falls back to platform defaults on null branding.
@@ -366,16 +364,13 @@ export function BrandingProvider({ children, initial = null }: { children: React
           brand = await fetchPlatformBranding();
         }
 
-        // Step 2 — gated cross-origin redirect. Only fires when:
-        //   - signup_origin ∈ {BRANDED_REFERRAL, CUSTOM_DOMAIN}
+        // Step 2 — cross-origin redirect. Only fires when:
         //   - admin has a READY custom_domain
         //   - we're currently on the platform host (already true here)
         //   - path is not under /admin/* (admin panel stays on platform)
-        const origin = me?.signup_origin;
         if (
           brand?.custom_domain &&
           brand?.custom_domain_status === "READY" &&
-          (origin === "BRANDED_REFERRAL" || origin === "CUSTOM_DOMAIN") &&
           !window.location.pathname.startsWith("/admin")
         ) {
           const hash = buildWlSessionHash() ?? "";

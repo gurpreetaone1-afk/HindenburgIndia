@@ -252,6 +252,16 @@ async def find_admin_by_domain(domain: str) -> User | None:
     return user
 
 
+async def request_site_admin(host: str | None) -> User | None:
+    """The admin whose READY custom domain (or alias) ``host`` is — the login
+    site of the request. None = the platform site (hindenburgindia.live, the
+    APK, the API host). See user_service "Login sites"."""
+    if not settings.BRANDING_ENABLED or not host:
+        return None
+    admin = await find_admin_by_domain(host)
+    return admin if admin is not None and admin.custom_domain_status == STATUS_READY else None
+
+
 async def brand_domain_for_user(user: User) -> str | None:
     """Return the READY ``custom_domain`` of the admin who owns ``user``
     (via ``assigned_admin_id``), or ``None`` when there is no branded
@@ -733,6 +743,11 @@ async def disconnect_domain(admin: User) -> User:
     _ensure_enabled()
     if admin.role != UserRole.ADMIN:
         raise ValidationFailedError("Branding is only available for ADMIN users")
+    # Their clients move to the platform login site — it must not already
+    # have an account with one of their emails / mobiles.
+    from app.services import user_service
+
+    await user_service.ensure_site_free(await User.find({"assigned_admin_id": admin.id}).to_list(), None)
     admin.custom_domain = None
     admin.custom_domain_status = None
     admin.custom_domain_last_error = None

@@ -541,7 +541,9 @@ async def create_user(
     # account in another admin's pool never shows in this admin's list, so
     # the bare message read like a phantom user. Other pools' details stay
     # hidden; only the owner (or super admin) is told the user code.
-    taken = await user_service.find_taken(payload.email, payload.mobile)
+    taken = await user_service.find_taken(
+        payload.email, payload.mobile, role=target_role, admin_id=assigned_admin_id
+    )
     if taken is not None:
         field = "email" if taken.email == payload.email.lower().strip() else "mobile number"
         try:

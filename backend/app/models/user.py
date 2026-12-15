@@ -155,8 +155,10 @@ class User(TimestampMixin):
     # / accounts aggregations). Email FORMAT is still validated at the API
     # input layer (register / create-user / create-sub-admin / create-broker
     # request schemas all use EmailStr), so new accounts stay well-formed.
-    email: Indexed(str, unique=True)  # type: ignore[valid-type]
-    mobile: Indexed(str, unique=True)  # type: ignore[valid-type]
+    # Unique per login site, not globally — see Settings.indexes and
+    # user_service "Login sites".
+    email: str
+    mobile: str
     password_hash: str
     full_name: str
     photo_url: str | None = None
@@ -406,8 +408,31 @@ class User(TimestampMixin):
         name = "users"
         use_state_management = True
         indexes = [
-            IndexModel([("email", ASCENDING)], unique=True),
-            IndexModel([("mobile", ASCENDING)], unique=True),
+            # One client per email / mobile per admin (pool = null admin);
+            # the platform site spanning the pool + admins without a domain
+            # is checked in user_service. Staff stay globally unique.
+            IndexModel([("email", ASCENDING)], name="email_lookup"),
+            IndexModel([("mobile", ASCENDING)], name="mobile_lookup"),
+            IndexModel(
+                [("assigned_admin_id", ASCENDING), ("email", ASCENDING)],
+                unique=True,
+                partialFilterExpression={"role": "CLIENT"},
+                name="client_email_per_admin",
+            ),
+            IndexModel(
+                [("assigned_admin_id", ASCENDING), ("mobile", ASCENDING)],
+                unique=True,
+                partialFilterExpression={"role": "CLIENT"},
+                name="client_mobile_per_admin",
+            ),
+            IndexModel(
+                [("email", ASCENDING)],
+                unique=True,
+                partialFilterExpression={
+                    "role": {"$in": ["SUPER_ADMIN", "ADMIN", "BROKER", "MASTER", "DEALER"]}
+                },
+                name="staff_email_unique",
+            ),
             IndexModel([("user_code", ASCENDING)], unique=True),
             IndexModel([("parent_id", ASCENDING)]),
             IndexModel([("role", ASCENDING), ("status", ASCENDING)]),

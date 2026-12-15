@@ -99,6 +99,13 @@ def _signup_host(request: Request) -> str:
     return (request.headers.get("host") or "").split(":", 1)[0].lower()
 
 
+async def _site_admin_id(request: Request):
+    """Login site of this request: the admin's id on their READY custom domain,
+    None on the platform site (hindenburgindia.live / APK)."""
+    admin = await branding_service.request_site_admin(_signup_host(request))
+    return admin.id if admin else None
+
+
 @router.post(
     "/register",
     response_model=APIResponse[AuthUserOut],
@@ -202,6 +209,7 @@ async def login(payload: LoginRequest, request: Request):
         audience="user",
         ip=_client_ip(request),
         user_agent=request.headers.get("user-agent"),
+        site_admin_id=await _site_admin_id(request),
     )
     await log_event(
         action=AuditAction.LOGIN,
@@ -215,8 +223,10 @@ async def login(payload: LoginRequest, request: Request):
 
 
 @router.post("/refresh", response_model=APIResponse[TokenPair])
-async def refresh(payload: RefreshRequest):
-    pair = await auth_service.refresh_tokens(payload.refresh_token)
+async def refresh(payload: RefreshRequest, request: Request):
+    pair = await auth_service.refresh_tokens(
+        payload.refresh_token, site_admin_id=await _site_admin_id(request), check_site=True
+    )
     return APIResponse(data=pair)
 
 
@@ -259,7 +269,12 @@ async def request_otp(payload: OtpRequest, request: Request):
     if payload.purpose == "register":
         if "@" not in ident:
             raise ValidationFailedError("A valid email is required to register")
-        if await user_service.find_by_identifier(ident):
+        # Taken only on the site this signup lands on (same admin, or the
+        # platform site) — another admin's account with this email is fine.
+        owner_admin_id, *_ = await branding_service.resolve_signup_attribution(
+            request_host=_signup_host(request), referral_code=payload.referral_code
+        )
+        if await user_service.find_taken(ident, "", admin_id=owner_admin_id):
             raise ConflictError("An account with this email already exists. Please log in.")
 
         # Skip OTP (register directly) when EITHER the owning admin disabled
@@ -309,8 +324,8 @@ async def verify_otp_endpoint(payload: OtpVerifyRequest):
     response_model=APIResponse[OkResponse],
     dependencies=[rate_limit("auth")],
 )
-async def forgot_password(payload: ForgotPasswordRequest):
-    user = await user_service.find_by_identifier(payload.identifier)
+async def forgot_password(payload: ForgotPasswordRequest, request: Request):
+    user = await user_service.find_by_identifier(payload.identifier, await _site_admin_id(request))
     # Don't reveal whether the account exists
     if user:
         code = await issue_otp("reset_password", user.email)
@@ -324,7 +339,7 @@ async def forgot_password(payload: ForgotPasswordRequest):
     dependencies=[rate_limit("auth")],
 )
 async def reset_password(payload: ResetPasswordRequest, request: Request):
-    user = await user_service.find_by_identifier(payload.identifier)
+    user = await user_service.find_by_identifier(payload.identifier, await _site_admin_id(request))
     if user is None:
         raise NotFoundError("Account not found")
     # Admin-tier accounts must use the admin panel password-reset flow.

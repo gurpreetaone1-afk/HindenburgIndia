@@ -585,6 +585,8 @@ async def reassign_user_to_broker(
         target.assigned_broker_id = new_broker.id
         target.broker_ancestry = list(new_broker.broker_ancestry or []) + [new_broker.id]
 
+    await user_service.ensure_site_free([target], target.assigned_admin_id)
+
     # Stamp transfer telemetry — mirrors admin_management_service.reassign_user
     # so the "Transferred" badge fires for broker hops too.
     from app.utils.time_utils import now_utc as _now_utc
