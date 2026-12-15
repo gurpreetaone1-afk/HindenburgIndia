@@ -26,8 +26,31 @@ export function whiteLabelFix(s: string, brand: string, host: string): string {
     .replace(/Hindenburg/g, brand);
 }
 
+// Set while startWhiteLabel runs (custom domain only) — for strings that never
+// reach the DOM, e.g. the wa.me / mailto prefills in lib/useSupport.ts.
+let active: { brand: string; host: string } | null = null;
+
+/** `s` with the platform name swapped for the tenant's on a custom domain. */
+export function wlText(s: string): string {
+  return active ? whiteLabelFix(s, active.brand, active.host) : s;
+}
+
+/** Same-origin white-plate PNG of the tenant logo (app/api/brand-icon):
+ *  round for the tab favicon, maskable for apple-touch-icon. `lv` changes
+ *  with the logo file so a new logo is a new URL. */
+export function brandIconHref(
+  b: { user_code?: string | null; logo_url?: string | null; icon_url?: string | null },
+  v: "round" | "maskable",
+): string | null {
+  const src = b.icon_url || b.logo_url;
+  if (!src || !b.user_code) return null;
+  const lv = encodeURIComponent(src.split("/").pop() ?? "");
+  return `/api/brand-icon?u=${encodeURIComponent(b.user_code)}&v=${v}&s=192&lv=${lv}`;
+}
+
 export function startWhiteLabel(brand: string, host: string): () => void {
   const fix = (s: string) => whiteLabelFix(s, brand, host);
+  active = { brand, host };
 
   const fixText = (n: Node) => {
     const v = n.nodeValue;
@@ -84,5 +107,8 @@ export function startWhiteLabel(brand: string, host: string): () => void {
     attributes: true,
     attributeFilter: [...ATTRS, "href"],
   });
-  return () => mo.disconnect();
+  return () => {
+    active = null;
+    mo.disconnect();
+  };
 }

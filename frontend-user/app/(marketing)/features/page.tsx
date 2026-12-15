@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import {
   ArrowRight,
   Bell,
@@ -24,7 +25,7 @@ import {
   Zap,
 } from "lucide-react";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Features",
   description:
     "The pro terminal, mobile app, risk engine, ledger and contract-note system that power Hindenburg India. Every feature, in detail.",
@@ -295,3 +296,5 @@ export default function FeaturesPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

@@ -19,6 +19,7 @@ import {
 } from "./data";
 import { useInview, useLineReveal } from "./hooks";
 import { Eyebrow, PillButton } from "./ui";
+import { useBrandName } from "@/lib/branding-context";
 
 /* ══════════════════════════════════════════════════════════════════════════
    Shared section header — eyebrow + stacked-line title + optional lead
@@ -321,6 +322,7 @@ export function ValuesSection() {
    PARTNER PROGRAM
    ══════════════════════════════════════════════════════════════════════════ */
 export function PartnerSection() {
+  const brandName = useBrandName();
   return (
     <section className="bl-section deep" id="partner">
       <div className="bl-split">
@@ -328,7 +330,7 @@ export function PartnerSection() {
           eyebrow="Partners"
           tone="light"
           lines={["Authorised", "partner program"]}
-          lead="Already advising traders and investors? Introduce them to Hindenburg India and earn a transparent share of the revenue they generate."
+          lead={`Already advising traders and investors? Introduce them to ${brandName} and earn a transparent share of the revenue they generate.`}
         />
         <div>
           <div className="bl-slabs">

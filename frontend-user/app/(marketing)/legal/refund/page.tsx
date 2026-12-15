@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import { MpPageHero, MpProse, MpSection } from "@/components/marketing/mp-ui";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Refund Policy | Hindenburg India",
   description:
     "How refunds work at Hindenburg India for account charges, subscriptions and added funds.",
@@ -57,3 +58,5 @@ export default function RefundPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

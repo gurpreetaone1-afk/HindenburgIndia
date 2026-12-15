@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "@/lib/api";
+import { wlText } from "@/lib/white-label-text";
 
 export interface SupportContacts {
   whatsapp: string;
@@ -71,7 +72,7 @@ export function buildWhatsappUrl(
   if (!raw) return null;
   const digits = String(raw).replace(/[^0-9]/g, "");
   if (digits.length < 8) return null;
-  const text = prefill ? `?text=${encodeURIComponent(prefill)}` : "";
+  const text = prefill ? `?text=${encodeURIComponent(wlText(prefill))}` : "";
   return `https://wa.me/${digits}${text}`;
 }
 
@@ -81,8 +82,8 @@ export function buildMailtoUrl(
 ): string | null {
   if (!email || !email.includes("@")) return null;
   const params: string[] = [];
-  if (opts?.subject) params.push(`subject=${encodeURIComponent(opts.subject)}`);
-  if (opts?.body) params.push(`body=${encodeURIComponent(opts.body)}`);
+  if (opts?.subject) params.push(`subject=${encodeURIComponent(wlText(opts.subject))}`);
+  if (opts?.body) params.push(`body=${encodeURIComponent(wlText(opts.body))}`);
   const qs = params.length > 0 ? `?${params.join("&")}` : "";
   return `mailto:${email}${qs}`;
 }

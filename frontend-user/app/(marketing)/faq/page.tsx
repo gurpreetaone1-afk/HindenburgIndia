@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import { ArrowRight, Plus } from "lucide-react";
 import { MpButton, MpPageHero, MpSection } from "@/components/marketing/mp-ui";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "FAQs | Hindenburg India — Trading & Investing on NSE, BSE & MCX",
   description:
     "Answers about Hindenburg India: opening a Demat account, what you can trade, fund and securities safety, platforms, IPOs, mutual funds and charges.",
@@ -133,3 +134,5 @@ export default function FaqPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

@@ -252,15 +252,15 @@ self.addEventListener("message", (event) => {
     return;
   }
   if (data.type === "notify") {
-    const title = String(data.title || "Hindenburg India");
+    const title = String(data.title || "Notification");
     const body = String(data.body || "");
     const tag = data.tag || undefined;
     const url = data.url || "/";
     event.waitUntil(
       self.registration.showNotification(title, {
         body,
-        icon: "/icon.svg",
-        badge: "/icon.svg",
+        icon: data.icon || "/icon.svg",
+        badge: data.icon || "/icon.svg",
         tag,
         renotify: true,
         data: { url },
@@ -269,11 +269,24 @@ self.addEventListener("message", (event) => {
   }
 });
 
+// This origin's app name + 192px icon from the host-resolved manifest, so an
+// admin's custom domain shows its own brand on push notifications.
+async function brandInfo() {
+  try {
+    const m = await (await fetch("/manifest.webmanifest", { cache: "no-store" })).json();
+    const icons = m.icons || [];
+    const icon = icons.find((i) => i.sizes === "192x192") || icons[0];
+    return { name: m.name, icon: icon && icon.src };
+  } catch (e) {
+    return {};
+  }
+}
+
 // Web Push handler — fires when the backend sends a webpush message
 // via VAPID. This is the path that wakes the SW even when the PWA
 // has been force-stopped and the phone is locked.
 self.addEventListener("push", (event) => {
-  let payload = { title: "Hindenburg India", body: "", url: "/", tag: undefined };
+  let payload = { title: "", body: "", url: "/", tag: undefined };
   try {
     if (event.data) payload = { ...payload, ...event.data.json() };
   } catch {
@@ -283,14 +296,16 @@ self.addEventListener("push", (event) => {
     } catch {}
   }
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
-      tag: payload.tag,
-      renotify: true,
-      data: { url: payload.url || "/" },
-    })
+    brandInfo().then((b) =>
+      self.registration.showNotification(payload.title || b.name || "Hindenburg India", {
+        body: payload.body,
+        icon: b.icon || "/icons/icon-192.png",
+        badge: b.icon || "/icons/icon-192.png",
+        tag: payload.tag,
+        renotify: true,
+        data: { url: payload.url || "/" },
+      })
+    )
   );
 });
 

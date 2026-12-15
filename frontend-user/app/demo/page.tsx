@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import PageShell from "@/components/baseline/PageShell";
 import {
   ChecklistSection,
@@ -8,7 +9,7 @@ import {
   StepsBand,
 } from "@/components/baseline/AccountSections";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Paper / Virtual Trading — Practice Risk-Free on NSE, BSE & MCX | Hindenburg India",
   description:
     "Practise on live NSE, BSE & MCX prices with virtual funds — no real money, learn risk-free. No KYC required to start paper trading.",
@@ -93,3 +94,5 @@ export default function DemoPage() {
     </PageShell>
   );
 }
+
+export const generateMetadata = branded(metadata);

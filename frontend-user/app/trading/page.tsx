@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 
 import "@/components/landing/landing.css";
 import FloatingHeader from "@/components/landing/FloatingHeader";
@@ -29,7 +30,7 @@ import FinalCTA from "@/components/landing/FinalCTA";
 import Contact from "@/components/landing/Contact";
 import Footer from "@/components/landing/Footer";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Hindenburg India — India's Modern Multi-Segment Trading Platform",
   description:
     "Trade NSE, BSE, MCX, currency, crypto and global forex on one fast terminal. Flat ₹20 brokerage, real-time risk controls, transparent statutory breakdown.",
@@ -111,3 +112,5 @@ export default function TradingHome() {
     </div>
   );
 }
+
+export const generateMetadata = branded(metadata);

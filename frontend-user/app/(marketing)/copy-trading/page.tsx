@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import {
   ArrowRight,
   BadgePercent,
@@ -19,7 +20,7 @@ import {
 } from "@/components/marketing/mp-ui";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Partner & Sub-Broker Program — Earn Recurring Brokerage | Hindenburg India",
   description:
     "Become an Authorised Person, sub-broker or referral partner with Hindenburg India and earn a recurring share of brokerage by onboarding new clients.",
@@ -227,3 +228,5 @@ export default function CopyTradingPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

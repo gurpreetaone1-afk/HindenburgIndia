@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import PageShell from "@/components/baseline/PageShell";
 import {
   ChecklistSection,
@@ -7,7 +8,7 @@ import {
   SpecStrip,
 } from "@/components/baseline/AccountSections";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Standard Account — Demat + Trading for Everyone | Hindenburg India",
   description:
     "A complete Demat + trading account with access to Equity, Intraday, F&O and Commodities across NSE, BSE & MCX. Open your Standard Account in 5 minutes.",
@@ -82,3 +83,5 @@ export default function StandardAccountPage() {
     </PageShell>
   );
 }
+
+export const generateMetadata = branded(metadata);

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import { ArrowRight, BarChart3, Check, IndianRupee, ScrollText, Wallet } from "lucide-react";
 import {
   MpButton,
@@ -9,7 +10,7 @@ import {
   MpSection,
 } from "@/components/marketing/mp-ui";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "How Hindenburg India Works — Open an Account & Start Investing in 4 Steps",
   description:
     "Open a Demat & trading account, add funds, pick your market and place your trade. Start investing across NSE, BSE & MCX with Hindenburg India in minutes.",
@@ -141,3 +142,5 @@ export default function HowItWorksPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

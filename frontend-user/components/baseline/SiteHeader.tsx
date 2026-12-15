@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAV_LINKS } from "./data";
 import { Brand } from "./ui";
+import { useBrandName } from "@/lib/branding-context";
 
 /**
  * Site header — sits above the hero card, in the white page margin.
@@ -16,6 +17,7 @@ import { Brand } from "./ui";
  * alone is unusable on a touch-capable laptop and unreachable by keyboard.
  */
 export default function SiteHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
+  const brandName = useBrandName();
   const pathname = usePathname();
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
@@ -53,7 +55,7 @@ export default function SiteHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
   return (
     <header className="bl-site-header">
       <div className="bl-sh-left">
-        <Link href="/" className="bl-sh-brand" aria-label="Hindenburg India — home">
+        <Link href="/" className="bl-sh-brand" aria-label={`${brandName} — home`}>
           <Brand />
         </Link>
         <nav className="bl-sh-nav" aria-label="Primary" ref={navRef}>

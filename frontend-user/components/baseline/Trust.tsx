@@ -5,6 +5,7 @@ import { EASE, TRUST_INTERVAL, TRUST_SLIDES } from "./data";
 import { useInview, useParallax } from "./hooks";
 import { Spring, lerp, prefersReducedMotion } from "./motion";
 import { ArrowButton, Dots } from "./ui";
+import { useBrandName } from "@/lib/branding-context";
 
 /** Opposing X drift per ghost word, mapped across the section's scroll. */
 const GHOST_PARALLAX: [number, number][] = [
@@ -19,6 +20,7 @@ const GHOST_PARALLAX: [number, number][] = [
  * four ghost-word clip reveals and cross-fades the proof photo.
  */
 export default function Trust() {
+  const brandName = useBrandName();
   const sectionRef = useRef<HTMLElement | null>(null);
   const wordRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -143,7 +145,7 @@ export default function Trust() {
         <article className="bl-badge-card" ref={cardRef}>
           <span className="bl-badge-chip">#01</span>
           <div>
-            <h3>Why traders choose Hindenburg India</h3>
+            <h3>Why traders choose {brandName}</h3>
             <p>
               From first-time investors to full-time derivatives desks, traders move here because
               the pricing is flat, the fills are fast, and the margin numbers match the calculator.

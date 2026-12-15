@@ -41,7 +41,7 @@ import {
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { API_URL, APP_NAME, STORAGE_KEYS } from "./constants";
 import { buildWlSessionHash, consumeWlSessionHandoff } from "./wl-handoff";
-import { startWhiteLabel } from "./white-label-text";
+import { brandIconHref, startWhiteLabel } from "./white-label-text";
 
 export type Branding = {
   admin_id: string;
@@ -202,14 +202,10 @@ function applyBrandingChrome(brand: Branding | null): void {
   // Same-origin white-plate PNGs from api/brand-icon (round for the tab
   // favicon, full-bleed for apple-touch-icon): the raw transparent logo
   // vanished on dark browser tabs, and iOS filled its transparency black.
-  const code = brand?.user_code ? encodeURIComponent(brand.user_code) : null;
-  const lv = encodeURIComponent((brand?.icon_url || brand?.logo_url)?.split("/").pop() ?? "");
   const targetHref = brand?.logo_url
-    ? code
-      ? `/api/brand-icon?u=${code}&v=round&s=192&lv=${lv}`
-      : `${API_URL}${brand.logo_url}`
+    ? brandIconHref(brand, "round") ?? `${API_URL}${brand.logo_url}`
     : null;
-  const appleHref = targetHref && code ? `/api/brand-icon?u=${code}&v=maskable&s=192&lv=${lv}` : null;
+  const appleHref = brand ? brandIconHref(brand, "maskable") : null;
   const allIcons = head.querySelectorAll<HTMLLinkElement>(
     'link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]',
   );
@@ -284,10 +280,13 @@ function applyBrandingChrome(brand: Branding | null): void {
   }
 }
 
-export function BrandingProvider({ children }: { children: ReactNode }) {
+/** `initial` = the custom-domain brand the server already resolved
+ *  (lib/server-brand.ts), so the first render — server HTML included — is
+ *  the admin's brand, not the platform default. */
+export function BrandingProvider({ children, initial = null }: { children: ReactNode; initial?: Branding | null }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [branding, setBranding] = useState<Branding | null>(null);
+  const [branding, setBranding] = useState<Branding | null>(initial);
   const [loading, setLoading] = useState(true);
   const handoffConsumed = useRef(false);
 
@@ -442,11 +441,18 @@ export function useBranding(): BrandingContextValue {
   return useContext(Ctx);
 }
 
+/** Brand name to print in copy: the admin's on their custom domain (server
+ *  render included), the platform's everywhere else. */
+export function useBrandName(): string {
+  return useTenantBrand()?.name ?? APP_NAME;
+}
+
 /** The admin's brand while this page is open on that admin's own custom
  *  domain; null on the platform host (keeps the Hindenburg wordmark). */
 export function useTenantBrand(): { name: string; logo: string | null } | null {
   const { branding } = useContext(Ctx);
   const name = branding?.brand_name?.trim();
-  if (!name || typeof window === "undefined" || isPlatformHost(window.location.hostname)) return null;
+  // On the server a brand is only set for a custom-domain request (initial).
+  if (!name || (typeof window !== "undefined" && isPlatformHost(window.location.hostname))) return null;
   return { name, logo: branding?.logo_url ? `${API_URL}${branding.logo_url}` : null };
 }

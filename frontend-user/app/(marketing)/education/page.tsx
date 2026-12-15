@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import {
   ArrowRight,
   BarChart3,
@@ -20,7 +21,7 @@ import {
   MpSection,
 } from "@/components/marketing/mp-ui";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Trading Tutorials — Learn to Trade NSE, BSE & MCX | Hindenburg India",
   description:
     "Learn to trade the Indian markets at your own pace with comprehensive video courses and tutorials — from stock-market basics to F&O and intraday strategies.",
@@ -176,3 +177,5 @@ export default function EducationPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

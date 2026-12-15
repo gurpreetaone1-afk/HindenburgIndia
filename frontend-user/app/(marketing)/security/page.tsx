@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import {
   AlertTriangle,
   ArrowRight,
@@ -19,7 +20,7 @@ import {
   UserCheck,
 } from "lucide-react";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Security & Compliance",
   description:
     "How Hindenburg India protects your money, your data and your trading account — and the regulatory framework we operate under.",
@@ -229,3 +230,5 @@ export default function SecurityPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

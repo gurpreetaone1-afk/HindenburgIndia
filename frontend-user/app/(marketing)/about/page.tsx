@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import { ArrowRight } from "lucide-react";
 import {
   MpButton,
@@ -9,7 +10,7 @@ import {
   MpSection,
 } from "@/components/marketing/mp-ui";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "About Hindenburg India — A Transparent Stock Broker, Built in India",
   description:
     "Hindenburg India is a SEBI-registered stock broker built in India to give every investor professional-grade tools and honest, transparent pricing.",
@@ -92,3 +93,5 @@ export default function AboutPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

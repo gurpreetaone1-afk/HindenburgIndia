@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import {
   ArrowRight,
   Bitcoin,
@@ -18,7 +19,7 @@ import {
   Wheat,
 } from "lucide-react";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Markets",
   description:
     "Every market segment live on Hindenburg India — NSE, BSE, MCX, currency F&O, spot forex, crypto, ETFs and mutual funds. Hours, lot sizes, statutory charges.",
@@ -292,3 +293,5 @@ export default function MarketsPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

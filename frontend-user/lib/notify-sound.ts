@@ -60,6 +60,7 @@ export function showNativeNotification(
         body,
         tag: opts?.tag,
         url,
+        icon: brandIcon(),
       });
       return;
     } catch {
@@ -69,8 +70,8 @@ export function showNativeNotification(
   try {
     const n = new Notification(title, {
       body,
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
+      icon: brandIcon(),
+      badge: brandIcon(),
       tag: opts?.tag,
       renotify: true,
       requireInteraction: false,
@@ -186,4 +187,10 @@ export function setUserNotificationsEnabled(v: boolean): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(NOTIFY_KEY, v ? "1" : "0");
   window.dispatchEvent(new StorageEvent("storage", { key: NOTIFY_KEY, newValue: v ? "1" : "0" }));
+}
+
+/** The tab's brand favicon (set by BrandingProvider when there's a logo),
+ *  else the platform icon. */
+function brandIcon(): string {
+  return document.querySelector<HTMLLinkElement>("link#branding-favicon-runtime")?.href || "/icons/icon-192.png";
 }

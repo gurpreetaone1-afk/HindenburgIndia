@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import {
   ArrowRight,
   BarChart3,
@@ -17,7 +18,7 @@ import {
   MpSection,
 } from "@/components/marketing/mp-ui";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Hindenburg India Web Terminal — Trade NSE, BSE & MCX in Your Browser",
   description:
     "No download required. Launch the Hindenburg India Web Terminal from any browser and trade Indian markets in seconds — advanced charts, live option chain and all order types.",
@@ -206,3 +207,5 @@ export default function WebTerminalPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

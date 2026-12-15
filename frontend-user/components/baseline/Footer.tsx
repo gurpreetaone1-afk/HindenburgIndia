@@ -72,7 +72,7 @@ export default function Footer({ onOpenModal }: { onOpenModal: () => void }) {
       </div>
 
       <div className="bl-foot-bottom">
-        <span>© 2026 Hindenburg India. All rights reserved.</span>
+        <span>© 2026 {tenant?.name ?? "Hindenburg India"}. All rights reserved.</span>
         <nav aria-label="Social">
           {SOCIALS.filter((s) => s.href).map((s) => (
             <a key={s.label} href={s.href} target="_blank" rel="noopener noreferrer">

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import {
@@ -8,7 +9,7 @@ import {
 } from "@/components/marketing/mp-ui";
 import { BLOG_CATEGORIES, BLOG_POSTS } from "./posts";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "The Hindenburg India Blog — Investing, Markets & Risk Management",
   description:
     "Practical writing on getting started, trading Indian markets, managing risk and using the platform. No hype, no recycled tips.",
@@ -63,3 +64,5 @@ export default function BlogIndexPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

@@ -3,6 +3,8 @@ import { Inter, Space_Grotesk, IBM_Plex_Mono } from "next/font/google";
 import { Providers } from "./providers";
 import { PwaRegister } from "@/components/common/PwaRegister";
 import { ThemeColorSync } from "@/components/common/ThemeColorSync";
+import { getHostBrand, wlMetadata } from "@/lib/server-brand";
+import { brandIconHref } from "@/lib/white-label-text";
 import "./globals.css";
 
 // Inter is what ChatGPT / Linear / Vercel / Stripe / most modern fintech
@@ -39,7 +41,7 @@ const plexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: {
     default: "Hindenburg India — Indian Trading Platform",
     template: "%s · Hindenburg India",
@@ -89,6 +91,20 @@ export const metadata: Metadata = {
   },
 };
 
+// Admin custom domain: brand the <head> on the server (Google / Safari read it
+// before any JS) — tenant name everywhere, tenant logo as the favicon, never
+// the platform "H" (no logo → no icon rather than ours).
+export async function generateMetadata(): Promise<Metadata> {
+  const b = await getHostBrand();
+  if (!b) return metadata;
+  const icon = brandIconHref(b, "round");
+  const apple = brandIconHref(b, "maskable");
+  return {
+    ...wlMetadata(metadata, b),
+    icons: icon && apple ? { icon, shortcut: icon, apple } : null,
+  };
+}
+
 export const viewport: Viewport = {
   // Match the OS chrome (Android status bar / Chrome address bar) to
   // the app's current theme instead of the brand emerald everywhere.
@@ -119,7 +135,8 @@ export const viewport: Viewport = {
   // on top and nothing overlaps, on any page or popup.
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const brand = await getHostBrand();
   // `translate="no"` on <html> is the canonical W3C signal to all
   // translation engines (Chrome, Edge, Safari, third-party widgets)
   // that the page must not be auto-translated. Combined with the
@@ -153,7 +170,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="notranslate font-sans antialiased" translate="no">
         <PwaRegister />
         <ThemeColorSync />
-        <Providers>{children}</Providers>
+        <Providers brand={brand}>{children}</Providers>
       </body>
     </html>
   );

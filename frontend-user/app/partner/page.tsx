@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import PageShell from "@/components/baseline/PageShell";
 import {
   PartnerSection,
@@ -7,7 +8,7 @@ import {
   FaqSection,
 } from "@/components/baseline/Sections";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Partner Program",
   description:
     "Introduce traders to Hindenburg India and earn a transparent share of the brokerage they generate, with a live partner dashboard.",
@@ -27,3 +28,5 @@ export default function PartnerPage() {
     </PageShell>
   );
 }
+
+export const generateMetadata = branded(metadata);

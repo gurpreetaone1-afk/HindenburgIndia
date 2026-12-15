@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import { ArrowRight, Check } from "lucide-react";
 import {
   MpButton,
@@ -9,7 +10,7 @@ import {
   MpSection,
 } from "@/components/marketing/mp-ui";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Index Options — Trade NIFTY, BANKNIFTY & SENSEX | Hindenburg India",
   description:
     "Trade NIFTY, BANKNIFTY and SENSEX index options on NSE & BSE with a live option chain, weekly and monthly expiries, and transparent SPAN + Exposure margins.",
@@ -144,3 +145,5 @@ export default function InstrumentsPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

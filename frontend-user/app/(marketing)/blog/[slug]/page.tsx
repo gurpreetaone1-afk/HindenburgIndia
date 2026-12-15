@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight } from "lucide-react";
@@ -17,10 +18,13 @@ export function generateMetadata({
   params,
 }: {
   params: { slug: string };
-}): Metadata {
+}): Promise<Metadata> {
   const post = getPost(params.slug);
-  if (!post) return { title: "Post not found | Hindenburg India" };
-  return { title: post.seoTitle, description: post.seoDescription };
+  return branded(
+    post
+      ? { title: post.seoTitle, description: post.seoDescription }
+      : { title: "Post not found | Hindenburg India" },
+  )();
 }
 
 export default function BlogPostPage({

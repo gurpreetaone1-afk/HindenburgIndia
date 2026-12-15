@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import { MarketingNav } from "@/components/marketing/MarketingNav";
 import { MarketingFooter } from "@/components/marketing/MarketingFooter";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Hindenburg India — Trade Equity, F&O, Commodities & IPOs on NSE, BSE & MCX",
   description:
     "A SEBI-registered stock broker for Indian markets. Trade Equity, F&O, Commodities, IPOs and Mutual Funds with transparent pricing and a modern platform.",
@@ -23,3 +24,5 @@ export default function MarketingLayout({
     </div>
   );
 }
+
+export const generateMetadata = branded(metadata);

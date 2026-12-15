@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import { ArrowRight, Check } from "lucide-react";
 import {
   MpButton,
@@ -8,7 +9,7 @@ import {
   MpSection,
 } from "@/components/marketing/mp-ui";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Pricing — Transparent Brokerage on NSE, BSE & MCX | Hindenburg India",
   description:
     "Simple, transparent brokerage. Free equity delivery, flat per-order intraday & F&O charges, and zero fees on direct mutual funds and IPOs.",
@@ -123,3 +124,5 @@ export default function PricingPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

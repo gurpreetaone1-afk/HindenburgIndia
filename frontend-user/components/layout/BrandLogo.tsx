@@ -51,7 +51,7 @@ export function BrandLogo({ href = "/dashboard", size = "md", iconOnly = false, 
             className="size-full scale-[1.05] object-cover"
           />
         </span>
-      ) : (
+      ) : customName ? null : (
         <HindenburgMark className={sizes.icon} />
       )}
       {!iconOnly && !(logoOnly && logoSrc) && (

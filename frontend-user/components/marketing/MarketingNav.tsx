@@ -83,16 +83,18 @@ export function MarketingNav() {
         >
           {/* Logo */}
           <Link href="/" className="flex shrink-0 items-center gap-2.5">
-            {logoSrc ? (
+            {logoSrc || customName ? (
               <>
-                <span className="block size-10 shrink-0 overflow-hidden rounded-full shadow-sm">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={logoSrc}
-                    alt={customName || "Logo"}
-                    className="size-full scale-[1.05] object-cover"
-                  />
-                </span>
+                {logoSrc && (
+                  <span className="block size-10 shrink-0 overflow-hidden rounded-full shadow-sm">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={logoSrc}
+                      alt={customName || "Logo"}
+                      className="size-full scale-[1.05] object-cover"
+                    />
+                  </span>
+                )}
                 <span className="font-display text-lg font-bold tracking-tight text-black">
                   {customName || "Hindenburg India"}
                 </span>

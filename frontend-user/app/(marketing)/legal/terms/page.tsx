@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import { MpPageHero, MpProse, MpSection } from "@/components/marketing/mp-ui";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Terms & Conditions | Hindenburg India",
   description:
     "The terms and conditions governing the use of Hindenburg India's trading and investing services across NSE, BSE & MCX.",
@@ -65,3 +66,5 @@ export default function TermsPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

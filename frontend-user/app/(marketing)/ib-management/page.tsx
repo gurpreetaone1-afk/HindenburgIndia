@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import { ArrowRight, Check } from "lucide-react";
 import {
   MpButton,
@@ -8,7 +9,7 @@ import {
   MpSection,
 } from "@/components/marketing/mp-ui";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "IB Management — Introducing Broker Program | Hindenburg India",
   description:
     "Refer traders to Hindenburg India and earn recurring commission. A real-time dashboard, multi-tier tracking, and on-time monthly payouts in ₹.",
@@ -93,3 +94,5 @@ export default function IbManagementPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

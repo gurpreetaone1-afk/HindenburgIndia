@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import PageShell from "@/components/baseline/PageShell";
 import {
   ConditionsSection,
@@ -8,7 +9,7 @@ import {
 } from "@/components/baseline/Sections";
 import Platform from "@/components/baseline/Facilities";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Platform",
   description:
     "The Hindenburg India web terminal and mobile app — one order book, live option chain, transparent margin and sub-50ms fills.",
@@ -29,3 +30,5 @@ export default function PlatformPage() {
     </PageShell>
   );
 }
+
+export const generateMetadata = branded(metadata);

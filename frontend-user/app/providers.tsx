@@ -6,7 +6,7 @@ import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persist
 import { Suspense, useState } from "react";
 import { ThemeProvider, useTheme } from "next-themes";
 import { Toaster } from "sonner";
-import { BrandingProvider } from "@/lib/branding-context";
+import { BrandingProvider, type Branding } from "@/lib/branding-context";
 
 // localStorage key for the persisted React Query cache. Exported so the
 // logout flow can wipe it (a shared device must not show the previous user's
@@ -36,7 +36,7 @@ function ThemedToaster() {
   );
 }
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({ children, brand }: { children: React.ReactNode; brand?: Branding | null }) {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -128,7 +128,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             still render unbranded for one tick before the effect
             runs. That's identical to today's behaviour. */}
         <Suspense fallback={children}>
-          <BrandingProvider>{children}</BrandingProvider>
+          <BrandingProvider initial={brand}>{children}</BrandingProvider>
         </Suspense>
         <ThemedToaster />
       </PersistQueryClientProvider>

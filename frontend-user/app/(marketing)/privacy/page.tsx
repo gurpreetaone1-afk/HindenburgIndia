@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import { MpPageHero, MpProse, MpSection } from "@/components/marketing/mp-ui";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Privacy Policy | Hindenburg India",
   description:
     "How Hindenburg India collects, uses, protects and shares your personal and financial information across its trading and investing services.",
@@ -122,3 +123,5 @@ export default function PrivacyPage() {
     </>
   );
 }
+
+export const generateMetadata = branded(metadata);

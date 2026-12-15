@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLineReveal } from "./hooks";
 import { Spring, painter } from "./motion";
 import { CheckIcon, CloseButton, Eyebrow, PillButton } from "./ui";
+import { useBrandName } from "@/lib/branding-context";
 
 /**
  * "Talk to us" modal — the callback-request form behind the hero CTA, the
@@ -19,6 +20,7 @@ export default function ContactModal({
   open: boolean;
   onClose: () => void;
 }) {
+  const brandName = useBrandName();
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const nameRef = useRef<HTMLInputElement | null>(null);
@@ -96,7 +98,7 @@ export default function ContactModal({
       className="bl-portal bl-modal is-open"
       role="dialog"
       aria-modal="true"
-      aria-label="Talk to the Hindenburg desk"
+      aria-label={`Talk to the ${brandName} desk`}
     >
       <div className="bl-modal-backdrop" ref={backdropRef} onClick={onClose} />
       <div className="bl-modal-panel" ref={panelRef}>
@@ -110,7 +112,7 @@ export default function ContactModal({
                     <span>Talk to the</span>
                   </span>
                   <span className="bl-line">
-                    <span>Hindenburg desk</span>
+                    <span>{brandName} desk</span>
                   </span>
                 </h2>
               </div>

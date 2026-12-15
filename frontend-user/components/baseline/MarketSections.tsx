@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { MarketPage } from "./marketPages";
 import { Head, RevealCard } from "./Sections";
 import { useInview } from "./hooks";
+import { useBrandName } from "@/lib/branding-context";
 
 /**
  * The body of a segment page (Equity / F&O / Commodities / Indices).
@@ -13,6 +14,7 @@ import { useInview } from "./hooks";
  * four pages stay identical in rhythm and only the copy differs.
  */
 export default function MarketSections({ segment }: { segment: MarketPage }) {
+  const brandName = useBrandName();
   return (
     <>
       <section className="bl-section plain tight">
@@ -64,7 +66,7 @@ export default function MarketSections({ segment }: { segment: MarketPage }) {
 
       <section className="bl-section tint">
         <Head
-          eyebrow="Why Hindenburg India"
+          eyebrow={`Why ${brandName}`}
           lines={["Built for how", "you actually trade"]}
         />
         <div className="bl-grid cols-3">

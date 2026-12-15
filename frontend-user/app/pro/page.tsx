@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { branded } from "@/lib/server-brand";
 import PageShell from "@/components/baseline/PageShell";
 import {
   ChecklistSection,
@@ -7,7 +8,7 @@ import {
   SpecStrip,
 } from "@/components/baseline/AccountSections";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: "Pro / Active Trader Account — Priority Support & API Access | Hindenburg India",
   description:
     "An account built for high-volume F&O and intraday traders — priority support, advanced tools and API/algo access designed for serious traders.",
@@ -80,3 +81,5 @@ export default function ProAccountPage() {
     </PageShell>
   );
 }
+
+export const generateMetadata = branded(metadata);
