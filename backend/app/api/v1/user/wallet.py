@@ -396,11 +396,12 @@ async def _gateway_provider_for(user) -> tuple[str, str | None]:
         return ("silkpay", None)
     if admin is not None and solpay_service.creds_of(admin):
         return ("solpay", None)
-    # PaisaPay replaces the admin's Univepay + Monepay (sharemarket, 2026-11-30).
-    if admin is not None and paisapay_service.creds_of(admin):
-        return ("paisapay", None)
+    # Univepay is back ahead of PaisaPay on sharemarket (2026-12-15); the
+    # PaisaPay keys stay only so its pending orders still settle.
     if admin is not None and univepay_service.creds_of(admin):
         return ("univepay", None)
+    if admin is not None and paisapay_service.creds_of(admin):
+        return ("paisapay", None)
     if admin is not None and cashfree_service.creds_of(admin):
         return ("cashfree", None)
     return ("divinepay", None)
@@ -576,7 +577,6 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Requ
 
     from app.services import (
         cashfree_service,
-        monepay_service,
         okpay_service,
         paisapay_service,
         payfromupi_service,
@@ -591,12 +591,6 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Requ
         if provider in ("univepay", "cashfree", "paisapay", "silkpay", "solpay")
         else None
     )
-    # Same "Online payment" option in the app: ₹1,000 and up goes to the
-    # admin's Monepay merchant when one is wired - only while Univepay is the
-    # admin's gateway (a PaisaPay admin sends everything to PaisaPay).
-    mp_creds = monepay_service.creds_of(admin) if admin is not None and provider == "univepay" else None
-    if mp_creds and amount >= monepay_service.ROUTE_FROM:
-        provider = "monepay"
     # Back to the admin's own site when it has a live custom domain.
     site = (
         admin.custom_domain
@@ -634,17 +628,6 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Requ
                 mobile=getattr(user, "mobile", None) or "",
             )
             _key = f"paisapay:{created['order_id']}"
-        elif provider == "monepay":
-            created = await monepay_service.create_payin(
-                amount,
-                api_key=mp_creds[0],
-                secret=mp_creds[1],
-                name=user.full_name or user.user_code or "User",
-                email=user.email or "",
-                mobile=getattr(user, "mobile", None) or "",
-                return_url=f"https://{site}/wallet?deposit=done",
-            )
-            _key = f"monepay:{created['order_id']}"
         elif provider == "cashfree":
             created = await cashfree_service.create_payin(
                 amount,
@@ -691,7 +674,6 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Requ
         payfromupi_service.PayFromUpiError,
         okpay_service.OkPayError,
         univepay_service.UnivepayError,
-        monepay_service.MonepayError,
         cashfree_service.CashfreeError,
         paisapay_service.PaisaPayError,
         silkpay_service.SilkPayError,
@@ -768,15 +750,18 @@ async def submit_gateway_utr(payload: dict, user: CurrentUser):
     if req.status != DepositStatus.PENDING:
         raise HTTPException(status_code=400, detail="This payment is no longer pending.")
 
-    if (req.idempotency_key or "").startswith(("monepay:", "cashfree:", "paisapay:", "silkpay:", "solpay:")):
-        # Monepay / Cashfree / PaisaPay / SilkPay / SOLPay have a status API:
-        # ask it now instead of waiting for the callback.
+    if (req.idempotency_key or "").startswith(
+        ("monepay:", "cashfree:", "paisapay:", "silkpay:", "solpay:", "univepay:")
+    ):
+        # Monepay / Cashfree / PaisaPay / SilkPay / SOLPay / Univepay have a
+        # status API: ask it now instead of waiting for the callback.
         from app.services import (
             cashfree_service,
             monepay_service,
             paisapay_service,
             silkpay_service,
             solpay_service,
+            univepay_service,
         )
 
         _k = req.idempotency_key or ""
@@ -785,6 +770,7 @@ async def submit_gateway_utr(payload: dict, user: CurrentUser):
             else paisapay_service if _k.startswith("paisapay:")
             else silkpay_service if _k.startswith("silkpay:")
             else solpay_service if _k.startswith("solpay:")
+            else univepay_service if _k.startswith("univepay:")
             else cashfree_service
         )
         try:
@@ -795,14 +781,15 @@ async def submit_gateway_utr(payload: dict, user: CurrentUser):
             paisapay_service.PaisaPayError,
             silkpay_service.SilkPayError,
             solpay_service.SolPayError,
+            univepay_service.UnivepayError,
         ) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         if outcome in ("credited", "already credited"):
             return APIResponse(data={"status": "success", "credited": True})
         return APIResponse(data={"status": "failed" if outcome == "marked failed" else "pending", "credited": False})
-    # OkPay / Univepay confirm only through their callback (no status API):
-    # it has either credited this already (APPROVED, above) or not yet.
-    if (req.idempotency_key or "").startswith(("okpay:", "univepay:")):
+    # OkPay confirms only through its IPN (no status API): it has either
+    # credited this already (APPROVED, above) or not yet.
+    if (req.idempotency_key or "").startswith("okpay:"):
         return APIResponse(data={"status": "pending", "credited": False})
 
     is_pfu = (req.idempotency_key or "").startswith("payfromupi:")

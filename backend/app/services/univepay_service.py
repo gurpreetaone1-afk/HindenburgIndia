@@ -1,15 +1,18 @@
 """Univepay — per-admin online UPI deposits (deposit-only), like PayFromUPI.
 
 Wired for admins carrying ``univepay_merchno`` + ``univepay_key`` on their
-User doc (first: ADM94904072, sharemarket). Flow, taken from the merchant's
-own working PHP integration (no official Univepay doc seen yet):
+User doc (first: ADM94904072, sharemarket). Doc: apifox shared-729a5437
+(India section; password from the merchant).
 
 1. POST a form to ``GLOBALPAY_URL`` (Merchno, Traceno, Amount, PayCode=UPI,
    NotifyUrl, CallbackUrl, ..., Signature) -> JSON ``{status: "00", payUrl}``.
    The user pays on that hosted page.
 2. Univepay POSTs the result to NotifyUrl (form: Merchno, Traceno, Status,
-   Amount, Signature, ...) and wants plain ``SUCCESS`` back. That callback is
-   the ONLY confirmation (no status API known), like OkPay's IPN.
+   Amount, Signature, ...) and wants plain ``SUCCESS`` back (SUCCESS only).
+3. ``QUERY_URL`` answers the same signed fields (Status SUCCESS / Accepted /
+   Refuse / FAIL, the real paid Amount): :func:`confirm` asks it from the
+   60 s reconcile loop and the app's "Check" button, so a missed callback
+   still credits.
 
 Signature, both directions: ``upper(md5("k1=v1&k2=v2...&{key}"))`` over every
 non-empty field except Signature, keys in ASCII order. Nothing is credited
@@ -36,7 +39,9 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 GLOBALPAY_URL = "https://ydpay.univepay.com/Payment/GlobalPay"
+QUERY_URL = "https://ydpay.univepay.com/API/OrderQuery"
 KEY_PREFIX = "univepay"  # DepositRequest.idempotency_key = "univepay:<Traceno>"
+_FAILED = ("status FAIL", "status FAILED", "status REFUSE")
 MIN_AMOUNT = Decimal("100")
 MAX_AMOUNT = Decimal("100000")
 
@@ -137,23 +142,97 @@ def notify_problem(form: dict[str, str], merchno: str, key: str, *, want: Decima
     return None
 
 
-async def handle_notify(form: dict[str, str]) -> str:
-    """Verify a pay-in callback and credit its deposit exactly once. Returns a
-    short outcome for the log; never raises on a bad callback."""
+async def _deposit_and_creds(traceno: str):
+    """(DepositRequest, (merchno, key)) for one of our Univepay orders."""
     from app.models.transaction import DepositRequest
     from app.models.user import User
 
-    traceno = str(form.get("Traceno") or "").strip()
     req = await DepositRequest.find_one(DepositRequest.idempotency_key == f"{KEY_PREFIX}:{traceno}")
     if req is None:
-        return "unknown Traceno"
+        return None, None
     user = await User.get(req.user_id)
     admin_id = getattr(user, "assigned_admin_id", None) if user else None
-    creds = creds_of(await User.get(admin_id)) if admin_id else None
+    return req, (creds_of(await User.get(admin_id)) if admin_id else None)
+
+
+async def check_status(traceno: str, amount: Decimal, *, merchno: str, key: str) -> dict[str, Any]:
+    fields = {"Traceno": traceno, "Amount": f"{amount:.2f}", "Merchno": merchno}
+    fields["Signature"] = sign(fields, key)
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as c:
+            res = await c.post(QUERY_URL, data=fields)
+        data = res.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise UnivepayError("Payment gateway is not responding. Please try again.") from exc
+    return data if isinstance(data, dict) else {}
+
+
+async def confirm(traceno: str) -> str:
+    """Ask Univepay for this order's status and settle the deposit exactly
+    once - the answer is signed like the callback and checked the same way."""
+    req, creds = await _deposit_and_creds(traceno)
+    if req is None or creds is None:
+        return "unknown order"
+    want = Decimal(str(req.amount))
+    data = await check_status(traceno, want, merchno=creds[0], key=creds[1])
+    if str(data.get("Traceno") or "") != traceno:
+        return f"no answer for this order ({data.get('Status')})"
+    problem = notify_problem(data, *creds, want=want)
+    if problem in _FAILED:
+        return await reject_failed(req, "Payment failed at Univepay")
+    if problem:
+        return problem
+    return await credit_paid(
+        req, f"UNIVEPAY-{traceno}", narration=f"Deposit via Univepay (order {traceno})", tag="univepay"
+    )
+
+
+async def reconcile_deposits(*, max_age_hours: int = 24) -> int:
+    """Ask Univepay about every PENDING Univepay deposit of the last day."""
+    from datetime import timedelta
+
+    from app.models.transaction import DepositRequest, DepositStatus
+    from app.utils.time_utils import now_utc
+
+    pending = await DepositRequest.find({
+        "status": DepositStatus.PENDING.value,
+        "idempotency_key": {"$regex": f"^{KEY_PREFIX}:"},
+        "created_at": {"$gte": now_utc() - timedelta(hours=max_age_hours)},
+    }).to_list()
+    credited = 0
+    for req in pending:
+        try:
+            if await confirm((req.idempotency_key or "").split(":", 1)[-1]) == "credited":
+                credited += 1
+        except UnivepayError:
+            continue  # gateway hiccup: next tick
+    return credited
+
+
+async def deposit_reconcile_loop(interval_sec: float = 60.0) -> None:
+    import asyncio
+
+    while True:
+        try:
+            n = await reconcile_deposits()
+            if n:
+                logger.info("univepay_reconcile credited=%d", n)
+        except Exception:
+            logger.exception("univepay_reconcile_loop tick failed")
+        await asyncio.sleep(interval_sec)
+
+
+async def handle_notify(form: dict[str, str]) -> str:
+    """Verify a pay-in callback and credit its deposit exactly once. Returns a
+    short outcome for the log; never raises on a bad callback."""
+    traceno = str(form.get("Traceno") or "").strip()
+    req, creds = await _deposit_and_creds(traceno)
+    if req is None:
+        return "unknown Traceno"
     if creds is None:
         return "admin has no univepay credentials"
     problem = notify_problem(form, *creds, want=Decimal(str(req.amount)))
-    if problem in ("status FAIL", "status FAILED"):
+    if problem in _FAILED:
         # Signed + right merchant (checked before status): the payment really
         # failed, so the deposit shows as failed instead of pending forever.
         return await reject_failed(req, "Payment failed at Univepay")

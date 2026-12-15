@@ -847,6 +847,16 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     )
     setattr(app, "_paisapay_reconcile_task", pp_task)
 
+    # Univepay: same status-API poll (no-op until an admin has keys).
+    from app.services.univepay_service import deposit_reconcile_loop as _uv_loop
+    uv_task: _asyncio.Task = _asyncio.create_task(
+        _supervise(
+            "univepay_deposit_reconcile",
+            _leader_only("univepay_deposit_reconcile", _uv_loop, interval_sec=60.0),
+        )
+    )
+    setattr(app, "_univepay_reconcile_task", uv_task)
+
     # SilkPay: same status-API poll (no-op until an admin has keys).
     from app.services.silkpay_service import deposit_reconcile_loop as _sp_loop
     sp_task: _asyncio.Task = _asyncio.create_task(

@@ -1,10 +1,8 @@
-"""Monepay (india-pay 4.0) — per-admin online UPI deposits of ``ROUTE_FROM`` and up.
+"""Monepay (india-pay 4.0) — per-admin online UPI deposits.
 
-Wired for admins carrying ``monepay_api_key`` + ``monepay_api_secret`` on
-their User doc (first: ADM94904072, sharemarket). That admin's users pay
-below ₹1,000 through Univepay; ₹1,000 and above is routed here by
-``user/wallet.py`` (was ₹3,000 until 2026-11-20) — the app sees one "Online
-payment" option either way.
+Was wired for ADM94904072 (sharemarket, deposits of ₹1,000 and up). No new
+orders are routed here since 2026-11-30 (PaisaPay, then Univepay); the
+keys stay so old orders can still be confirmed.
 
 Flow, per the merchant integration guide (v1.0, 2025-10-25):
 
@@ -39,7 +37,6 @@ logger = logging.getLogger(__name__)
 
 PROD_URL = "https://pay.monepay.xyz"
 KEY_PREFIX = "monepay"  # DepositRequest.idempotency_key = "monepay:<clientId>"
-ROUTE_FROM = Decimal("1000")  # deposits of this and above go to Monepay, below it to Univepay
 
 
 class MonepayError(Exception):

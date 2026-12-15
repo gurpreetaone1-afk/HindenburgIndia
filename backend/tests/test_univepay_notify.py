@@ -75,3 +75,53 @@ def test_wrong_merchant_failed_status_and_short_amount():
 def test_amount_format():
     assert uv._amount_str(Decimal("500")) == "500"
     assert uv._amount_str(Decimal("500.5")) == "500.50"
+
+
+async def test_confirm_credits_only_a_signed_success_for_this_order(monkeypatch):
+    import types
+
+    from app.utils.decimal_utils import to_decimal128
+
+    req = types.SimpleNamespace(amount=to_decimal128(Decimal("1000")))
+    answer: dict = {}
+    done: list = []
+
+    async def fake_lookup(traceno):
+        return (req, ("M1", KEY)) if traceno == "HB1" else (None, None)
+
+    async def fake_status(traceno, amount, *, merchno, key):
+        assert (traceno, f"{amount:.2f}", merchno, key) == ("HB1", "1000.00", "M1", KEY)
+        return answer
+
+    async def fake_credit(_req, utr, *, narration, tag):
+        done.append(utr)
+        return "credited"
+
+    async def fake_reject(_req, reason):
+        done.append(reason)
+        return "marked failed"
+
+    monkeypatch.setattr(uv, "_deposit_and_creds", fake_lookup)
+    monkeypatch.setattr(uv, "check_status", fake_status)
+    monkeypatch.setattr(uv, "credit_paid", fake_credit)
+    monkeypatch.setattr(uv, "reject_failed", fake_reject)
+
+    def ans(**over):
+        answer.clear()
+        answer.update(_cb(**{"Traceno": "HB1", "Amount": "1000.00", **over}))
+
+    assert await uv.confirm("HB9") == "unknown order"
+    answer.update({"Status": 50, "Msg": "not found"})
+    assert await uv.confirm("HB1") == "no answer for this order (50)"
+    ans(Status="Accepted")
+    assert await uv.confirm("HB1") == "status ACCEPTED"
+    ans(Amount="999.00")
+    assert await uv.confirm("HB1") == "paid less than the deposit"
+    ans(Signature="0" * 32)
+    assert await uv.confirm("HB1") == "bad signature"
+    assert done == []
+    ans(Status="Refuse")
+    assert await uv.confirm("HB1") == "marked failed"
+    ans()
+    assert await uv.confirm("HB1") == "credited"
+    assert done == ["Payment failed at Univepay", "UNIVEPAY-HB1"]
