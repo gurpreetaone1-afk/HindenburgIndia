@@ -411,7 +411,9 @@ class User(TimestampMixin):
             # One client per email / mobile per admin (pool = null admin);
             # the platform site spanning the pool + admins without a domain
             # is checked in user_service. Staff stay globally unique.
-            IndexModel([("email", ASCENDING)], name="email_lookup"),
+            # email_lookup carries `role` so its key differs from
+            # staff_email_unique: Beanie merges indexes by key and drops dupes.
+            IndexModel([("email", ASCENDING), ("role", ASCENDING)], name="email_lookup"),
             IndexModel([("mobile", ASCENDING)], name="mobile_lookup"),
             IndexModel(
                 [("assigned_admin_id", ASCENDING), ("email", ASCENDING)],
