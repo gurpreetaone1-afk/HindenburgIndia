@@ -64,8 +64,8 @@ export async function generateMetadata({
 
   // Same resolution order as the client / BrandingProvider:
   //   ?ref=<code>  →  custom-domain host  →  platform default.
-  let brand: Branding | null = null;
-  if (ref) brand = await fetchBranding(`/branding/by-code/${encodeURIComponent(ref)}`);
+  const refAdmin = ref ? await fetchBranding(`/branding/by-code/${encodeURIComponent(ref)}`) : null;
+  let brand: Branding | null = refAdmin;
   if (!brand && host && !isPlatformHost(host)) {
     brand = await fetchBranding(
       `/branding/by-domain?domain=${encodeURIComponent(host.split(":")[0])}`,
@@ -73,22 +73,23 @@ export async function generateMetadata({
   }
   if (!brand) brand = await fetchBranding(`/branding/platform`);
 
-  const name = brand?.brand_name?.trim() || APP_NAME;
+  // An admin's link but no brand name set yet: no name, never the platform's.
+  const name = brand?.brand_name?.trim() || (refAdmin ? "" : APP_NAME);
   const logo = resolveLogo(brand?.logo_url);
-  const title = `${name} — Download App`;
-  const description = `Install the ${name} app to trade Indian stocks, F&O, commodities, currencies and crypto — fast, transparent, dark-themed.`;
+  const title = name ? `${name} — Download App` : "Download App";
+  const description = `Install the ${name ? `${name} ` : ""}app to trade Indian stocks, F&O, commodities, currencies and crypto — fast, transparent, dark-themed.`;
 
   return {
-    title,
+    title: { absolute: title },
     description,
     // Tenant favicon too, so the small link-preview glyph matches the brand.
     ...(logo ? { icons: { icon: logo, shortcut: logo, apple: logo } } : {}),
     openGraph: {
       title,
       description,
-      siteName: name,
+      ...(name ? { siteName: name } : {}),
       type: "website",
-      ...(logo ? { images: [{ url: logo, alt: name }] } : {}),
+      ...(logo ? { images: [{ url: logo, alt: name || title }] } : {}),
     },
     twitter: {
       card: "summary",

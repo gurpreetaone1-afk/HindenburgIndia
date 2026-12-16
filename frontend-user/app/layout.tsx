@@ -3,7 +3,7 @@ import { Inter, Space_Grotesk, IBM_Plex_Mono } from "next/font/google";
 import { Providers } from "./providers";
 import { PwaRegister } from "@/components/common/PwaRegister";
 import { ThemeColorSync } from "@/components/common/ThemeColorSync";
-import { getHostBrand, wlMetadata } from "@/lib/server-brand";
+import { getHostBrand, getMetaBrand, wlMetadata } from "@/lib/server-brand";
 import { brandIconHref } from "@/lib/white-label-text";
 import "./globals.css";
 
@@ -94,9 +94,19 @@ const metadata: Metadata = {
 // Admin custom domain: brand the <head> on the server (Google / Safari read it
 // before any JS) — tenant name everywhere, tenant logo as the favicon, never
 // the platform "H" (no logo → no icon rather than ours).
+// A shared ?ref= link of an admin with no brand name yet: a preview without
+// any name rather than the platform's.
+const NEUTRAL: Metadata = {
+  ...metadata,
+  title: "Indian Trading Platform",
+  description: "Trade Indian stocks, F&O, commodities, currencies, and crypto — fast, transparent, dark-themed.",
+  icons: null,
+};
+
 export async function generateMetadata(): Promise<Metadata> {
-  const b = await getHostBrand();
+  const b = await getMetaBrand();
   if (!b) return metadata;
+  if (!b.brand_name) return NEUTRAL;
   const icon = brandIconHref(b, "round");
   const apple = brandIconHref(b, "maskable");
   return {

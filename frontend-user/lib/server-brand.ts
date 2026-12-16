@@ -17,6 +17,19 @@ const PLATFORM = /^(www\.)?hindenburgindia\.live$|^localhost$|^127\.0\.0\.1$|\.(
 
 export type HostBrand = Branding & { brand_name: string; host: string };
 
+async function fetchBranding(path: string): Promise<Branding | null> {
+  if (!API_BASE) return null;
+  try {
+    const r = await fetch(`${API_BASE}/api/v1/branding/${path}`, {
+      next: { revalidate: 60 },
+      signal: AbortSignal.timeout(3000),
+    });
+    return r.ok ? (((await r.json())?.data as Branding | null) ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The admin whose custom domain this request is on; null on the platform host. */
 export const getHostBrand = cache(async (): Promise<HostBrand | null> => {
   const h = headers();
@@ -25,19 +38,22 @@ export const getHostBrand = cache(async (): Promise<HostBrand | null> => {
     .split(":")[0]
     .trim()
     .toLowerCase();
-  if (!host || PLATFORM.test(host) || !API_BASE) return null;
-  try {
-    const r = await fetch(`${API_BASE}/api/v1/branding/by-domain?domain=${encodeURIComponent(host)}`, {
-      next: { revalidate: 60 },
-      signal: AbortSignal.timeout(3000),
-    });
-    if (!r.ok) return null;
-    const d = (await r.json())?.data as Branding | null;
-    const name = d?.brand_name?.trim();
-    return d && name ? { ...d, brand_name: name, host: host.replace(/^www\./, "") } : null;
-  } catch {
-    return null;
-  }
+  if (!host || PLATFORM.test(host)) return null;
+  const d = await fetchBranding(`by-domain?domain=${encodeURIComponent(host)}`);
+  const name = d?.brand_name?.trim();
+  return d && name ? { ...d, brand_name: name, host: host.replace(/^www\./, "") } : null;
+});
+
+/** For the page <head> only — what WhatsApp / Telegram link previews read:
+ *  the custom domain's brand, else (platform host) the admin a shared link
+ *  names with ?ref=, passed on by middleware.ts as x-brand-ref.
+ *  brand_name "" = that admin has not set a brand name yet. */
+export const getMetaBrand = cache(async (): Promise<HostBrand | null> => {
+  const own = await getHostBrand();
+  if (own) return own;
+  const ref = (headers().get("x-brand-ref") || "").trim();
+  const d = ref ? await fetchBranding(`by-code/${encodeURIComponent(ref)}`) : null;
+  return d ? { ...d, brand_name: d.brand_name?.trim() || "", host: "hindenburgindia.live" } : null;
 });
 
 function fixDeep<T>(v: T, b: HostBrand): T {
@@ -58,7 +74,7 @@ export function wlMetadata(meta: Metadata, b: HostBrand): Metadata {
  *  metadata, white-labelled when served on an admin's custom domain. */
 export function branded(meta: Metadata) {
   return async (): Promise<Metadata> => {
-    const b = await getHostBrand();
-    return b ? wlMetadata(meta, b) : meta;
+    const b = await getMetaBrand();
+    return b?.brand_name ? wlMetadata(meta, b) : meta;
   };
 }

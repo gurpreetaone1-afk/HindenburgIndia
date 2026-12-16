@@ -24,12 +24,26 @@ async function isSignupOn(host: string): Promise<boolean> {
   return on;
 }
 
+const SIGNUP_PATHS = /^\/(register|demo)?(\/|$)/;
+
 export async function middleware(req: NextRequest) {
   const host = (req.headers.get("host") || "").split(":")[0].toLowerCase();
-  if (!host || PLATFORM.test(host) || (await isSignupOn(host))) return NextResponse.next();
+  if (!host || PLATFORM.test(host)) {
+    // A platform link an admin shares names them as ?ref=: hand it to the
+    // server so the page <head> (the WhatsApp / Telegram preview) shows that
+    // admin's brand - lib/server-brand.ts getMetaBrand.
+    const h = new Headers(req.headers);
+    h.delete("x-brand-ref");
+    const ref = req.nextUrl.searchParams.get("ref");
+    if (ref) h.set("x-brand-ref", ref);
+    return NextResponse.next({ request: { headers: h } });
+  }
+  if (!SIGNUP_PATHS.test(req.nextUrl.pathname) || (await isSignupOn(host))) return NextResponse.next();
   const url = req.nextUrl.clone();
   url.pathname = "/login";
   return NextResponse.redirect(url);
 }
 
-export const config = { matcher: ["/", "/register/:path*", "/demo/:path*"] };
+export const config = {
+  matcher: ["/", "/register/:path*", "/demo/:path*", "/login/:path*", "/download/:path*"],
+};
