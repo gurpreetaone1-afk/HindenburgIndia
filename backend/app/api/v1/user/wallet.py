@@ -582,6 +582,7 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Requ
         payfromupi_service,
         silkpay_service,
         solpay_service,
+        thpay_service,
         univepay_service,
     )
     _admin_provider, token = await _gateway_provider_for(user)
@@ -591,6 +592,12 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Requ
         if provider in ("univepay", "cashfree", "paisapay", "silkpay", "solpay")
         else None
     )
+    # Same "Online payment" option in the app: ₹3,000 and up goes to the
+    # admin's THPay merchant when one is wired (sharemarket, 2026-12-16);
+    # smaller deposits stay on Univepay.
+    th_creds = thpay_service.creds_of(admin) if admin is not None and provider == "univepay" else None
+    if th_creds and amount >= thpay_service.ROUTE_FROM:
+        provider = "thpay"
     # Back to the admin's own site when it has a live custom domain.
     site = (
         admin.custom_domain
@@ -628,6 +635,12 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Requ
                 mobile=getattr(user, "mobile", None) or "",
             )
             _key = f"paisapay:{created['order_id']}"
+        elif provider == "thpay":
+            th_mch, th_key = th_creds or ("", "")
+            created = await thpay_service.create_payin(
+                amount, mch_id=th_mch, key=th_key, return_url=f"https://{site}/wallet?deposit=done"
+            )
+            _key = f"thpay:{created['order_id']}"
         elif provider == "cashfree":
             created = await cashfree_service.create_payin(
                 amount,
@@ -678,6 +691,7 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Requ
         paisapay_service.PaisaPayError,
         silkpay_service.SilkPayError,
         solpay_service.SolPayError,
+        thpay_service.ThPayError,
     ) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -695,7 +709,7 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Requ
         # Univepay panel (the paid callback overwrites it with Univepay's ref).
         utr_number=(
             created["order_id"]
-            if provider in ("univepay", "monepay", "cashfree", "paisapay", "silkpay", "solpay")
+            if provider in ("univepay", "monepay", "cashfree", "paisapay", "silkpay", "solpay", "thpay")
             else None
         ),
     )
@@ -742,6 +756,8 @@ async def submit_gateway_utr(payload: dict, user: CurrentUser):
         DepositRequest.idempotency_key == f"silkpay:{order_id}"
     ) or await DepositRequest.find_one(
         DepositRequest.idempotency_key == f"solpay:{order_id}"
+    ) or await DepositRequest.find_one(
+        DepositRequest.idempotency_key == f"thpay:{order_id}"
     )
     if req is None or req.user_id != user.id:
         raise HTTPException(status_code=404, detail="Payment not found.")
@@ -751,16 +767,17 @@ async def submit_gateway_utr(payload: dict, user: CurrentUser):
         raise HTTPException(status_code=400, detail="This payment is no longer pending.")
 
     if (req.idempotency_key or "").startswith(
-        ("monepay:", "cashfree:", "paisapay:", "silkpay:", "solpay:", "univepay:")
+        ("monepay:", "cashfree:", "paisapay:", "silkpay:", "solpay:", "univepay:", "thpay:")
     ):
-        # Monepay / Cashfree / PaisaPay / SilkPay / SOLPay / Univepay have a
-        # status API: ask it now instead of waiting for the callback.
+        # Monepay / Cashfree / PaisaPay / SilkPay / SOLPay / Univepay / THPay
+        # have a status API: ask it now instead of waiting for the callback.
         from app.services import (
             cashfree_service,
             monepay_service,
             paisapay_service,
             silkpay_service,
             solpay_service,
+            thpay_service,
             univepay_service,
         )
 
@@ -771,6 +788,7 @@ async def submit_gateway_utr(payload: dict, user: CurrentUser):
             else silkpay_service if _k.startswith("silkpay:")
             else solpay_service if _k.startswith("solpay:")
             else univepay_service if _k.startswith("univepay:")
+            else thpay_service if _k.startswith("thpay:")
             else cashfree_service
         )
         try:
@@ -782,6 +800,7 @@ async def submit_gateway_utr(payload: dict, user: CurrentUser):
             silkpay_service.SilkPayError,
             solpay_service.SolPayError,
             univepay_service.UnivepayError,
+            thpay_service.ThPayError,
         ) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         if outcome in ("credited", "already credited"):

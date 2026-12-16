@@ -307,7 +307,9 @@ async def list_deposits(
     )
 
 
-_GATEWAYS = {"divinepay", "payfromupi", "okpay", "univepay", "monepay", "cashfree", "paisapay", "silkpay", "solpay"}
+_GATEWAYS = {
+    "divinepay", "payfromupi", "okpay", "univepay", "monepay", "cashfree", "paisapay", "silkpay", "solpay", "thpay",
+}
 
 # Deposits an admin can actually approve: everything except online-gateway
 # orders, which credit themselves — an abandoned one (payment page opened,
