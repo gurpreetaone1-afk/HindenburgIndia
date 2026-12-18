@@ -211,15 +211,12 @@ function AdminPositionsInner() {
   const [tab, setTab] = useState<"open" | "closed">("open");
   // FIFO closed view — shows the SAME per-opening-fill rows the USER sees in
   // their Closed history (one row per opening-fill × closing-fill pairing),
-  // instead of one aggregated row per position. Only meaningful for a single
-  // user (the FIFO blotter is per-user), so it's offered only when a user is
-  // in scope (`?user_id=`).
+  // instead of one aggregated row per position. This state is for a single
+  // user in scope (`?user_id=`); the all-users view has `fifoViewAll` below.
   // Default ON: when an admin opens a specific user's positions, the Closed
   // tab should match that user's own Closed history fill-for-fill (operator
   // ask: "user aur admin dono side closed me same dikhe" — admin was showing
   // one aggregated all-qty row per position instead of the per-fill rows).
-  // Harmless when no user is in scope — `closedFifoMode` also gates on
-  // `queryUserId`, so the all-positions view still uses the aggregate path.
   // Persisted across reloads/navigation: once an admin turns FIFO view OFF
   // it STAYS off until they turn it back ON (operator ask). Default ON when
   // the key was never set.
@@ -231,6 +228,17 @@ function AdminPositionsInner() {
       return true;
     }
   });
+  // All-users view (no `?user_id=`): its own FIFO toggle, default OFF — each
+  // closed position on the page is expanded into its per-fill FIFO rows.
+  const [fifoViewAll, setFifoViewAll] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem("admin.fifoViewAll") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const fifoOn = queryUserId ? fifoView : fifoViewAll;
 
   // Search + filter + pagination state. Hoisted above the queries because
   // the Closed tab paginates + searches SERVER-side, so its query depends
@@ -275,8 +283,9 @@ function AdminPositionsInner() {
   // 500 rows + a weeks-wide trade fan-out for the brokerage column).
   // `placeholderData: keepPreviousData` keeps the current page on screen
   // while the next one loads, so paging doesn't flash blank.
-  // FIFO mode only applies with a single user in scope (per-user blotter).
-  const closedFifoMode = tab === "closed" && fifoView && !!queryUserId;
+  // One user in scope → that user's FIFO blotter; all users → the paged
+  // closed positions, each expanded server-side into its FIFO rows.
+  const closedFifoMode = tab === "closed" && fifoOn;
   const { data: closedPage, isFetching: closedLoading } = useQuery({
     queryKey: [
       "admin", "positions", "CLOSED", queryUserId,
@@ -284,9 +293,9 @@ function AdminPositionsInner() {
       closedFifoMode ? "fifo" : "agg",
     ],
     queryFn: () =>
-      closedFifoMode
+      closedFifoMode && queryUserId
         ? TradingAPI.closedFifo({
-            user_id: queryUserId!,
+            user_id: queryUserId,
             page,
             page_size: pageSize,
           })
@@ -297,6 +306,7 @@ function AdminPositionsInner() {
             page_size: pageSize,
             q: debouncedSearch || undefined,
             product: serverProduct,
+            fifo: closedFifoMode || undefined,
           }),
     refetchInterval: tab === "closed" ? 30000 : false,
     enabled: tab === "closed",
@@ -1198,32 +1208,32 @@ function AdminPositionsInner() {
           ))}
         </div>
 
-        {/* FIFO view toggle — only for a single user in scope (the FIFO
-            blotter is per-user). ON → show the SAME per-opening-fill rows the
-            user sees in their own Closed history instead of one aggregated
-            row per position. */}
-        {tab === "closed" && queryUserId && (
+        {/* FIFO view toggle (one user or all users; separate saved state).
+            ON → the SAME per-opening-fill rows the user sees in their own
+            Closed history instead of one aggregated row per position. */}
+        {tab === "closed" && (
           <button
             type="button"
             onClick={() => {
-              setFifoView((v) => {
-                const next = !v;
-                try {
-                  window.localStorage.setItem("admin.fifoView", next ? "1" : "0");
-                } catch {}
-                return next;
-              });
+              const next = !fifoOn;
+              try {
+                window.localStorage.setItem(
+                  queryUserId ? "admin.fifoView" : "admin.fifoViewAll",
+                  next ? "1" : "0",
+                );
+              } catch {}
+              (queryUserId ? setFifoView : setFifoViewAll)(next);
               setPage(1);
             }}
-            title="Show the per-opening-fill FIFO breakdown exactly as the user sees it in their Closed history"
+            title="Show the per-opening-fill FIFO breakdown exactly as each user sees it in their Closed history"
             className={cn(
               "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm transition-colors",
-              fifoView
+              fifoOn
                 ? "border-primary/40 bg-primary/15 text-primary"
                 : "border-border bg-muted/30 text-muted-foreground hover:text-foreground"
             )}
           >
-            FIFO view: {fifoView ? "ON" : "OFF"}
+            FIFO view: {fifoOn ? "ON" : "OFF"}
           </button>
         )}
 

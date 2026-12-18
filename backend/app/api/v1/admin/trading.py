@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -602,6 +602,45 @@ def _format_closed_fifo_rows(fifo_events: list[dict], user_id: str) -> list[dict
     return out
 
 
+async def _expand_closed_rows_fifo(rows: list[Position], out: list[dict]) -> list[dict]:
+    """All-users FIFO view: each closed position on the page becomes the
+    per-opening-fill rows its user sees in their own Closed history (same
+    `list_closed_trade_events_fifo` walk), keeping the position's user /
+    owner / order-type columns. A position with no matching fill keeps its
+    aggregated row."""
+    # ponytail: one full FIFO walk per distinct user on the page; cache per
+    # user if big pages get slow.
+    uids = list({r.user_id for r in rows})
+    walks = await asyncio.gather(
+        *[position_service.list_closed_trade_events_fifo(u, limit=100_000) for u in uids],
+        return_exceptions=True,
+    )
+    events = {u: ([] if isinstance(w, BaseException) else w[0]) for u, w in zip(uids, walks, strict=True)}
+    taken: set[str] = set()
+    expanded: list[dict] = []
+    for p, agg in zip(rows, out, strict=True):
+        if not (p.opened_at and p.closed_at):
+            expanded.append(agg)
+            continue
+        lo = p.opened_at.replace(tzinfo=None) - timedelta(seconds=2)
+        hi = p.closed_at.replace(tzinfo=None) + timedelta(seconds=30)
+        mine = [
+            ev
+            for ev in events.get(p.user_id, [])
+            if ev["_row_id"] not in taken
+            and ev["instrument_token"] == p.instrument.token
+            and ev["closed_at"] is not None
+            and lo <= ev["closed_at"].replace(tzinfo=None) <= hi
+        ]
+        if not mine:
+            expanded.append(agg)
+            continue
+        for ev, row in zip(mine, _format_closed_fifo_rows(mine, str(p.user_id)), strict=True):
+            taken.add(ev["_row_id"])
+            expanded.append({**agg, **row})
+    return expanded
+
+
 @router.get("/positions/closed-fifo", response_model=APIResponse[Any])
 async def list_closed_positions_fifo(
     admin: CurrentAdmin,
@@ -641,8 +680,11 @@ async def list_positions(
     product: str | None = None,
     page: int | None = Query(default=None, ge=1),
     page_size: int = Query(default=25, ge=1, le=200),
+    fifo: bool = False,
     _: None = Depends(require_perm("trading_view", "read")),
 ):
+    # `fifo` (paginated CLOSED only): expand each position into its FIFO
+    # per-opening-fill rows — see _expand_closed_rows_fifo.
     # Two response shapes, switched by whether `page` is supplied:
     #   • `page` omitted (legacy) → return a flat array of up to 500 rows.
     #     The Open Trades tab + any other caller still rely on this: they
@@ -1030,6 +1072,8 @@ async def list_positions(
                 "close_reason": r.close_detail or r.close_reason,
             }
         )
+    if paginated and fifo and norm_status == PositionStatus.CLOSED.value:
+        out = await _expand_closed_rows_fifo(rows, out)
     if paginated:
         return APIResponse(
             data={
