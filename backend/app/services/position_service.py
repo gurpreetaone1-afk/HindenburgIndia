@@ -1982,7 +1982,12 @@ async def list_closed_trade_events_fifo(
             _k = (_p.instrument.token, _p.product_type.value)
             if _p.closed_at:
                 _pos_map.setdefault(_k, []).append(
-                    (_p.closed_at.replace(tzinfo=None), _p.close_reason or "USER", _p.opened_at)
+                    (
+                        _p.closed_at.replace(tzinfo=None),
+                        _p.close_reason or "USER",
+                        _p.opened_at,
+                        _p.close_detail,
+                    )
                 )
         _pos_times: dict[tuple, list] = {}
         for _k, _v in _pos_map.items():
@@ -2004,6 +2009,7 @@ async def list_closed_trade_events_fifo(
                 _best = _entries[_j]
                 if abs((_best[0] - _cat).total_seconds()) < 30:
                     ev["close_reason"] = _best[1]
+                    ev["close_detail"] = _best[3]  # admin rows only
                     # A cycle carried over a weekly settlement has no opening
                     # fill: its open is the settlement time, unless an admin
                     # corrected the position's opened_at — show the position's.

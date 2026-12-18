@@ -100,6 +100,10 @@ class Position(TimestampMixin):
     #   "USER"       — user tapped Close in the app / web
     #   "AUTO"       — other automated close (EOD, expiry, etc.)
     close_reason: str | None = None
+    # Admin-only: the real reason when the client-facing close_reason is the
+    # generic "AUTO" (an admin force-close shows clients "Auto squareoff",
+    # admins "ADMIN_CLOSE"). Admin views show close_detail or close_reason.
+    close_detail: str | None = None
     is_demo: bool = False  # True for demo-account positions; excluded from admin views
 
     # Set by the admin reopen endpoint. Used by _charges_for to clamp the

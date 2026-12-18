@@ -33,7 +33,10 @@ const REASON_META: Record<string, { label: string; cls: string }> = {
   STOP_OUT: { label: "Stop-out", cls: "bg-amber-500/10 text-amber-400 ring-amber-500/30" },
   SL_HIT: { label: "Stop loss", cls: "bg-red-500/10 text-red-400 ring-red-500/30" },
   TP_HIT: { label: "Target", cls: "bg-emerald-500/10 text-emerald-400 ring-emerald-500/30" },
-  AUTO: { label: "Auto", cls: "bg-muted/40 text-muted-foreground ring-border" },
+  CARRY_FORWARD_FAIL: { label: "CF · Insufficient funds", cls: "bg-amber-500/10 text-amber-400 ring-amber-500/30" },
+  EOD_OVERNIGHT_DISABLED: { label: "EOD · Intraday only", cls: "bg-amber-500/10 text-amber-400 ring-amber-500/30" },
+  WEEKLY_SETTLEMENT: { label: "Weekly Settlement", cls: "bg-purple-500/10 text-purple-400 ring-purple-500/30" },
+  AUTO: { label: "System close", cls: "bg-muted/40 text-muted-foreground ring-border" },
 };
 
 function ReasonChip({ reason }: { reason?: string | null }) {

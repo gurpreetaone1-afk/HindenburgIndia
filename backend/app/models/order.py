@@ -172,23 +172,31 @@ def order_reason_code(o: "Order") -> str:
     rows that predate `close_reason` still resolve.
 
     Codes (shared with the Closed-positions chip):
-      SL_HIT · TP_HIT · STOP_OUT · AUTO        — system auto-close
+      SL_HIT · TP_HIT · STOP_OUT               — risk engine close
+      CARRY_FORWARD_FAIL · EOD_OVERNIGHT_DISABLED — end-of-day close
       ADMIN_CLOSE                              — admin force-closed
       ADMIN                                    — admin placed on behalf
-      USER                                     — ordinary user order
+      USER                                     — the user's own order / Close
     """
     stamped = o.close_reason
     if stamped:
         return str(stamped).upper()
     pf = (o.placed_from or "").upper()
     if o.is_squareoff:
-        if pf == "ADMIN":
-            return "ADMIN_CLOSE"
-        if pf == "RISK_ENFORCER":
-            # Bracket SL/TP fires stamp close_reason before reaching here;
-            # unstamped risk_enforcer squareoffs are stop-outs (margin breach).
-            return "STOP_OUT"
-        return "AUTO"
+        # Bracket SL/TP fires stamp close_reason before reaching here;
+        # unstamped risk_enforcer squareoffs are stop-outs (margin breach).
+        return _SQUAREOFF_REASON.get(pf, "USER")
     if pf == "ADMIN":
         return "ADMIN"
     return "USER"
+
+
+# placed_from of a squareoff -> its reason; anything else (WEB / MOBILE / API)
+# is the user's own Close button.
+_SQUAREOFF_REASON = {
+    "ADMIN": "ADMIN_CLOSE",
+    "ADMIN_KILL_SWITCH": "ADMIN_CLOSE",
+    "RISK_ENFORCER": "STOP_OUT",
+    "INTRADAY_ROLLOVER": "CARRY_FORWARD_FAIL",
+    "OVERNIGHT_DISABLED_CLOSE": "EOD_OVERNIGHT_DISABLED",
+}

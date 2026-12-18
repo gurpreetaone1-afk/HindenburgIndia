@@ -91,9 +91,19 @@ const CLOSE_REASON_META: Record<
     label: "EOD · Intraday only",
     cls: "bg-amber-500/10 text-amber-400 ring-amber-500/30",
   },
+  // Only rows no real reason could be recovered for (admin force-closes
+  // carry close_detail = ADMIN_CLOSE instead).
   AUTO: {
-    label: "Auto",
+    label: "System close",
     cls: "bg-muted/40 text-muted-foreground ring-border",
+  },
+  EXPIRY_SETTLED: {
+    label: "Expiry settled",
+    cls: "bg-purple-500/10 text-purple-400 ring-purple-500/30",
+  },
+  ADMIN: {
+    label: "Admin Close",
+    cls: "bg-orange-500/10 text-orange-400 ring-orange-500/30",
   },
   WEEKLY_SETTLEMENT: {
     label: "Weekly Settlement",
@@ -1511,6 +1521,7 @@ function AdminPositionsInner() {
                   <option value="STOP_OUT">STOP_OUT (risk auto-flatten)</option>
                   <option value="CARRY_FORWARD_FAIL">CARRY_FORWARD_FAIL (insufficient overnight margin)</option>
                   <option value="EOD_OVERNIGHT_DISABLED">EOD_OVERNIGHT_DISABLED (intraday-only segment)</option>
+                  <option value="ADMIN_CLOSE">ADMIN_CLOSE (admin closed)</option>
                   <option value="ADMIN">ADMIN (manual close)</option>
                   <option value="EOD">EOD (auto-rollover)</option>
                 </select>

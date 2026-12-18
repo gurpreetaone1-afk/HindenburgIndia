@@ -596,7 +596,7 @@ def _format_closed_fifo_rows(fifo_events: list[dict], user_id: str) -> list[dict
                 "instrument_token": ev["instrument_token"],
                 "opened_at": opened_dt.isoformat() if opened_dt else None,
                 "closed_at": closed_dt.isoformat() if closed_dt else None,
-                "close_reason": ev.get("close_reason", "USER"),
+                "close_reason": ev.get("close_detail") or ev.get("close_reason", "USER"),
             }
         )
     return out
@@ -1025,10 +1025,9 @@ async def list_positions(
                 "opened_at": r.opened_at,
                 "closed_at": r.closed_at.isoformat() if r.closed_at else None,
                 # Compact tag set by the squareoff path that flipped this
-                # row to CLOSED. SL_HIT / TP_HIT / STOP_OUT / USER / AUTO.
-                # Admin trades table renders it as a chip so super-admins
-                # can see which closes were auto-fires vs user-initiated.
-                "close_reason": r.close_reason,
+                # row to CLOSED (SL_HIT / TP_HIT / STOP_OUT / USER / ...),
+                # the admin-only real reason first.
+                "close_reason": r.close_detail or r.close_reason,
             }
         )
     if paginated:
@@ -1120,9 +1119,8 @@ async def admin_squareoff(
         target_user_id=p.user_id,
     )
     # Stamp close_reason="AUTO" if the admin force-close actually flattened
-    # the row — the matching engine wrote the new state in place. Marks
-    # the close as "not user-initiated" on every Closed-tab view (user
-    # app, web, admin trades).
+    # the row — the matching engine wrote the new state in place. Clients
+    # see "Auto squareoff"; admin views show close_detail = ADMIN_CLOSE.
     try:
         fresh = await Position.get(_pos_oid(position_id))
         if (
@@ -1131,6 +1129,7 @@ async def admin_squareoff(
             and not fresh.close_reason
         ):
             fresh.close_reason = "AUTO"
+            fresh.close_detail = "ADMIN_CLOSE"
             await fresh.save()
     except Exception:
         pass
@@ -1182,7 +1181,7 @@ async def admin_edit_position(
         "stop_loss": str(p.stop_loss) if p.stop_loss is not None else None,
         "target": str(p.target) if p.target is not None else None,
         "realized_pnl": str(p.realized_pnl) if p.realized_pnl is not None else None,
-        "close_reason": p.close_reason,
+        "close_reason": p.close_detail or p.close_reason,
         "status": p.status.value,
     }
 
@@ -1286,6 +1285,7 @@ async def admin_edit_position(
     if "close_reason" in payload and p.status == PositionStatus.CLOSED:
         v = payload["close_reason"]
         p.close_reason = str(v) if v else None
+        p.close_detail = None
 
     # ── CLOSED-row open / close time correction ────────────────────────
     # The user's Closed tab, tradebook, reports, Orders tab and ledger read
@@ -1575,7 +1575,7 @@ async def admin_edit_position(
         "stop_loss": str(p.stop_loss) if p.stop_loss is not None else None,
         "target": str(p.target) if p.target is not None else None,
         "realized_pnl": str(p.realized_pnl) if p.realized_pnl is not None else None,
-        "close_reason": p.close_reason,
+        "close_reason": p.close_detail or p.close_reason,
         "status": p.status.value,
     }
     # Stash the instrument identity + sizing in metadata so the Admin
@@ -1817,7 +1817,7 @@ async def admin_reopen_position(
                     transaction_type=TransactionType.REVERSAL,
                     narration=(
                         f"Reopen {p.instrument.symbol} — reverse close P&L + brokerage "
-                        f"(closed by {p.close_reason or 'unknown'}; reopened by "
+                        f"(closed by {p.close_detail or p.close_reason or 'unknown'}; reopened by "
                         f"{admin.user_code})"
                         + (f" [PnL cash ₹{abs(realized + booked_total if realized < 0 else realized)}"
                            f", brokerage ₹{closing_brokerage}"
@@ -1892,6 +1892,7 @@ async def admin_reopen_position(
     p.quantity = opening_qty * sign
     p.closed_at = None
     p.close_reason = None
+    p.close_detail = None
     p.realized_pnl = Decimal128("0")
     if p.close_usd_inr_rate is not None:
         p.close_usd_inr_rate = None
@@ -3460,13 +3461,15 @@ async def emergency_squareoff_all(admin: SuperAdmin):
             )
             placed += 1
             refreshed = await Position.get(r.id)
-            # Stamp AUTO on every row this panic-button actually flattened.
+            # Stamp AUTO (admin views: ADMIN_CLOSE) on every row this
+            # panic-button actually flattened.
             if (
                 refreshed is not None
                 and refreshed.status == PositionStatus.CLOSED
                 and not refreshed.close_reason
             ):
                 refreshed.close_reason = "AUTO"
+                refreshed.close_detail = "ADMIN_CLOSE"
                 await refreshed.save()
             await _publish_position_event(
                 r.user_id, "force_close", refreshed or r, {"by": "admin", "reason": "emergency"}
