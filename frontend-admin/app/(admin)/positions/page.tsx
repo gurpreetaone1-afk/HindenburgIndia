@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertOctagon, CalendarDays, History, Info, Loader2, Pencil, RefreshCw, RotateCcw, Search, TrendingDown, TrendingUp, Trash2, X, X as XIcon } from "lucide-react";
+import { AlertOctagon, CalendarDays, History, Info, Layers, Loader2, Pencil, RefreshCw, RotateCcw, Search, TrendingDown, TrendingUp, Trash2, X, X as XIcon } from "lucide-react";
 import { TradingAPI, UsersAPI } from "@/lib/api";
 import { useMarketStream } from "@/lib/useMarketStream";
 import { Button } from "@/components/ui/button";
@@ -1227,12 +1227,13 @@ function AdminPositionsInner() {
             }}
             title="Show the per-opening-fill FIFO breakdown exactly as each user sees it in their Closed history"
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm transition-colors",
+              "inline-flex h-9 items-center gap-1.5 rounded-md border-2 px-3 text-sm font-bold transition-colors",
               fifoOn
-                ? "border-primary/40 bg-primary/15 text-primary"
-                : "border-border bg-muted/30 text-muted-foreground hover:text-foreground"
+                ? "border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
+                : "border-amber-500 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
             )}
           >
+            <Layers className="size-4" />
             FIFO view: {fifoOn ? "ON" : "OFF"}
           </button>
         )}
