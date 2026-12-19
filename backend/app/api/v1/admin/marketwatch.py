@@ -26,7 +26,9 @@ the user-side endpoints never accidentally surface admin watchlists.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from datetime import date
 from typing import Any
 
 from beanie import PydanticObjectId
@@ -76,6 +78,68 @@ _SEG_MAP: dict[str, list[str]] = {
     "INDICES":        ["INDICES"],
     "COMMODITIES":    ["COMMODITIES"],
 }
+
+
+# Zerodha-backed buckets → (Kite exchange, Kite instrument types). Their
+# contracts live in the Kite catalog and reach `instruments` only on first use
+# (instrument_service.get_by_token mirrors them), so a Mongo-only search
+# missed every contract nobody had traded yet (BIOCON26DECFUT, ...).
+_KITE_BUCKET: dict[str, tuple[str, tuple[str, ...]]] = {
+    "NSE_EQUITY": ("NSE", ("EQ",)),
+    "NSE_FUTURES": ("NFO", ("FUT",)),
+    "NSE_OPTIONS": ("NFO", ("CE", "PE")),
+    "BSE_EQUITY": ("BSE", ("EQ",)),
+    "BSE_FUTURES": ("BFO", ("FUT",)),
+    "BSE_OPTIONS": ("BFO", ("CE", "PE")),
+    "MCX_FUTURES": ("MCX", ("FUT",)),
+    "MCX_OPTIONS": ("MCX", ("CE", "PE")),
+}
+_NO_DIGITS = str.maketrans("", "", "0123456789")
+
+
+def _kite_matches(rows: list[dict], types: tuple[str, ...], q: str, limit: int) -> list[dict]:
+    """Live contracts of `types` whose symbol / underlying contains `q`;
+    "BIOCONDEC" also finds BIOCON26DECFUT (digits ignored). Prefix matches
+    and the nearest expiry first."""
+    qn = q.upper().replace(" ", "")
+    today = date.today().isoformat()
+    hits = []
+    for r in rows:
+        if (r.get("instrumentType") or "EQ").upper() not in types:
+            continue
+        exp = str(r.get("expiry") or "")[:10]
+        if exp and exp < today:
+            continue
+        sym = (r.get("symbol") or "").upper()
+        name = (r.get("name") or "").upper().replace(" ", "")
+        if qn in sym or qn in sym.translate(_NO_DIGITS) or qn in name:
+            hits.append(r)
+    hits.sort(
+        key=lambda r: (
+            not (r.get("symbol") or "").upper().startswith(qn),
+            str(r.get("expiry") or ""),
+            r.get("symbol") or "",
+        )
+    )
+    return hits[:limit]
+
+
+async def _kite_search(seg: str, q: str, limit: int) -> list[dict]:
+    spec = _KITE_BUCKET.get(seg)
+    if spec is None or not q.strip():
+        return []
+    from app.api.v1.user.instruments import _kite_row_to_payload
+    from app.services.zerodha_service import zerodha
+
+    ex, types = spec
+    if ex not in zerodha._instruments_cache:
+        try:
+            await asyncio.wait_for(zerodha.fetch_instruments(ex), timeout=3.0)
+        except Exception:
+            return []
+    rows = zerodha._instruments_cache.get(ex, [])
+    hits = await asyncio.to_thread(_kite_matches, rows, types, q, limit)
+    return [_kite_row_to_payload(r) for r in hits]
 
 
 def _validate_segment(seg: str) -> str:
@@ -224,20 +288,26 @@ async def search_segment(
         rx = _re.compile(_re.escape(q.strip()), _re.IGNORECASE)
         base_query["$or"] = [{"symbol": rx}, {"trading_symbol": rx}, {"name": rx}]
 
-    rows = await Instrument.find(base_query).limit(max(1, min(limit, 100))).to_list()
-    return APIResponse(
-        data=[
-            {
-                "token": r.token,
-                "symbol": r.symbol,
-                "name": r.name,
-                "exchange": str(r.exchange),
-                "segment": r.segment,
-                "lot_size": r.lot_size,
-            }
-            for r in rows
-        ]
-    )
+    limit = max(1, min(limit, 100))
+    kite = await _kite_search(seg, q or "", limit)
+    rows = await Instrument.find(base_query).limit(limit).to_list()
+    seen = {k["token"] for k in kite}
+    out = [
+        {k: h[k] for k in ("token", "symbol", "name", "exchange", "segment", "lot_size")}
+        for h in kite
+    ] + [
+        {
+            "token": r.token,
+            "symbol": r.symbol,
+            "name": r.name,
+            "exchange": str(r.exchange),
+            "segment": r.segment,
+            "lot_size": r.lot_size,
+        }
+        for r in rows
+        if r.token not in seen
+    ]
+    return APIResponse(data=out[:limit])
 
 
 # ── Place orders on behalf of one or more users ──────────────────────
