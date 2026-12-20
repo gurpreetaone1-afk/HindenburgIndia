@@ -36,7 +36,7 @@ def _serialise(s: KycSubmission, user: User | None = None) -> dict[str, Any]:
         "id_proof_type": s.id_proof_type.value,
         "id_proof_number": s.id_proof_number,
         "id_proof_url": s.id_proof_url,
-        "address_proof_type": s.address_proof_type.value,
+        "address_proof_type": s.address_proof_type.value if s.address_proof_type else None,
         "address_proof_url": s.address_proof_url,
         "address_text": s.address_text,
         "status": s.status.value,
@@ -161,6 +161,8 @@ async def approve_kyc(
         target_user.kyc.verified_at = now_utc()
         if s.id_proof_type.value == "PAN" and s.id_proof_number:
             target_user.kyc.pan = s.id_proof_number.upper()
+        if s.id_proof_type.value == "AADHAAR" and s.id_proof_number:
+            target_user.kyc.aadhaar = s.id_proof_number[-4:]  # last 4 only
         if s.address_text:
             target_user.kyc.address_line1 = s.address_text[:200]
         await target_user.save()

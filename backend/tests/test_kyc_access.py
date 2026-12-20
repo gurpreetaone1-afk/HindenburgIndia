@@ -6,6 +6,8 @@ import asyncio
 from types import SimpleNamespace
 from typing import Any
 
+from app.api.v1.user.kyc import id_type_of
+from app.models.kyc import KycIdProofType
 from app.models.user import UserRole
 from app.services import user_service
 
@@ -33,3 +35,11 @@ def test_kyc_enabled_for(monkeypatch):
     assert not on(_u(UserRole.CLIENT, admin_id="off"))
     assert not on(_u(UserRole.BROKER, admin_id="off"))
     assert not on(_u(UserRole.CLIENT))  # super-admin pool
+
+
+def test_id_type_of():
+    assert id_type_of("ABCDE1234F") == KycIdProofType.PAN
+    assert id_type_of("234567890124") == KycIdProofType.AADHAAR
+    assert id_type_of("234567890123") is None  # Verhoeff fails
+    assert id_type_of("ABCDE1234") is None
+    assert id_type_of("") is None

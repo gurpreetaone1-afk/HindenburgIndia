@@ -338,7 +338,7 @@ function ApiAccessRow() {
   );
 }
 
-/** KYC (PAN + Aadhaar) — expandable row, shown only when the super-admin
+/** KYC (PAN or Aadhaar) — expandable row, shown only when the super-admin
  *  enabled KYC for this user's admin. Logic = desktop KycForm (useKyc). */
 function KycRow() {
   const kyc = useKyc();
@@ -371,23 +371,19 @@ function KycRow() {
           {kyc.canSubmit ? (
             <>
               <Input
-                label="PAN number"
-                value={kyc.pan}
-                onChange={(e) => kyc.setPan(e.target.value.toUpperCase())}
-                placeholder="ABCDE1234F"
-                maxLength={10}
+                label="PAN / Aadhaar number"
+                value={kyc.idNumber}
+                onChange={(e) => kyc.setIdNumber(e.target.value.toUpperCase())}
+                placeholder="ABCDE1234F or 1234 5678 9012"
+                maxLength={14}
                 className="font-mono uppercase"
               />
               <label className="flex flex-col gap-1">
-                <span className="ml-1 text-[12px] text-apk-muted">PAN card (photo or PDF)</span>
-                <input type="file" accept="image/*,application/pdf" className={file} onChange={(e) => kyc.setPanFile(e.target.files?.[0] ?? null)} />
+                <span className="ml-1 text-[12px] text-apk-muted">Photo of PAN or Aadhaar card</span>
+                <input type="file" accept="image/*,application/pdf" className={file} onChange={(e) => kyc.setDocFile(e.target.files?.[0] ?? null)} />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="ml-1 text-[12px] text-apk-muted">Aadhaar card (photo or PDF)</span>
-                <input type="file" accept="image/*,application/pdf" className={file} onChange={(e) => kyc.setAadhaarFile(e.target.files?.[0] ?? null)} />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="ml-1 text-[12px] text-apk-muted">Address (as on Aadhaar)</span>
+                <span className="ml-1 text-[12px] text-apk-muted">Address (optional)</span>
                 <textarea
                   value={kyc.address}
                   onChange={(e) => kyc.setAddress(e.target.value)}

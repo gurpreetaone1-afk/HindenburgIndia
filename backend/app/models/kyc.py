@@ -44,13 +44,14 @@ class KycSubmission(TimestampMixin):
 
     # Identity proof
     id_proof_type: KycIdProofType
-    id_proof_number: str | None = None  # PAN / Aadhaar last-4 etc. (optional)
+    id_proof_number: str | None = None  # PAN or 12-digit Aadhaar number
     id_proof_url: str  # /uploads/kyc/<user>/<uuid>.jpg
 
-    # Address proof
-    address_proof_type: KycAddressProofType
-    address_proof_url: str
-    address_text: str  # full address typed by the user
+    # Address proof — optional since the one-document form (PAN or Aadhaar
+    # photo + optional address); older submissions carry both.
+    address_proof_type: KycAddressProofType | None = None
+    address_proof_url: str | None = None
+    address_text: str | None = None  # full address typed by the user
 
     status: KycStatus = KycStatus.PENDING
 

@@ -18,11 +18,21 @@ from app.models.kyc import (
 from app.schemas.common import APIResponse
 from app.services.user_service import kyc_enabled_for
 from app.utils.time_utils import now_utc
-from app.utils.validators import is_valid_pan
+from app.utils.validators import is_valid_aadhaar, is_valid_pan
 
 router = APIRouter(prefix="/kyc", tags=["user-kyc"])
 
 _KYC_OFF = "KYC is not available on your account."
+
+
+def id_type_of(number: str) -> KycIdProofType | None:
+    """PAN (ABCDE1234F) or Aadhaar (12 digits, Verhoeff) — the number the
+    user typed decides which card they uploaded."""
+    if is_valid_pan(number):
+        return KycIdProofType.PAN
+    if is_valid_aadhaar(number):
+        return KycIdProofType.AADHAAR
+    return None
 
 
 async def _require_kyc(user) -> None:
@@ -45,7 +55,7 @@ def _serialise(s: KycSubmission) -> dict[str, Any]:
         "id_proof_type": s.id_proof_type.value,
         "id_proof_number": s.id_proof_number,
         "id_proof_url": s.id_proof_url,
-        "address_proof_type": s.address_proof_type.value,
+        "address_proof_type": s.address_proof_type.value if s.address_proof_type else None,
         "address_proof_url": s.address_proof_url,
         "address_text": s.address_text,
         "status": s.status.value,
@@ -107,9 +117,10 @@ async def get_kyc(user: CurrentUser):
 
 @router.post("/submit", response_model=APIResponse[dict])
 async def submit_kyc(payload: dict[str, Any], user: CurrentUser):
-    """Create a new submission (or replace a rejected one). Required body
-    fields: ``id_proof_type, id_proof_url, address_proof_type,
-    address_proof_url, address_text``. Optional: ``id_proof_number``."""
+    """Create a new submission (or replace a rejected one). Body:
+    ``id_proof_number`` (PAN or 12-digit Aadhaar — the number decides the
+    type), ``id_proof_url`` (photo of that card); optional ``address_text``
+    and ``address_proof_url`` / ``address_proof_type``."""
     await _require_kyc(user)
     # If there's already an APPROVED submission, refuse to overwrite — admin
     # must explicitly reject the previous one first.
@@ -124,25 +135,22 @@ async def submit_kyc(payload: dict[str, Any], user: CurrentUser):
     if existing and existing[0].status == KycStatus.PENDING:
         raise HTTPException(status_code=409, detail="A submission is already under review")
 
-    try:
-        id_type = KycIdProofType(str(payload.get("id_proof_type") or "").upper())
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid id_proof_type")
-    try:
-        addr_type = KycAddressProofType(str(payload.get("address_proof_type") or "").upper())
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid address_proof_type")
-
+    id_number = str(payload.get("id_proof_number") or "").replace(" ", "").replace("-", "").upper()
+    id_type = id_type_of(id_number)
+    if id_type is None:
+        raise HTTPException(
+            status_code=400, detail="Enter a valid PAN (ABCDE1234F) or 12-digit Aadhaar number"
+        )
     id_url = (payload.get("id_proof_url") or "").strip()
-    addr_url = (payload.get("address_proof_url") or "").strip()
-    addr_text = (payload.get("address_text") or "").strip()
-    if not id_url or not addr_url:
-        raise HTTPException(status_code=400, detail="Both proof images are required")
-    if len(addr_text) < 10:
-        raise HTTPException(status_code=400, detail="Address must be at least 10 characters")
-    id_number = (payload.get("id_proof_number") or "").strip().upper() or None
-    if id_type == KycIdProofType.PAN and id_number and not is_valid_pan(id_number):
-        raise HTTPException(status_code=400, detail="Invalid PAN number (format ABCDE1234F)")
+    if not id_url:
+        raise HTTPException(status_code=400, detail="Upload a photo of your PAN or Aadhaar card")
+    addr_url = (payload.get("address_proof_url") or "").strip() or None
+    addr_type = None
+    if addr_url:
+        try:
+            addr_type = KycAddressProofType(str(payload.get("address_proof_type") or "AADHAAR").upper())
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid address_proof_type")
 
     submission = KycSubmission(
         user_id=user.id,
@@ -151,7 +159,7 @@ async def submit_kyc(payload: dict[str, Any], user: CurrentUser):
         id_proof_url=id_url,
         address_proof_type=addr_type,
         address_proof_url=addr_url,
-        address_text=addr_text,
+        address_text=(payload.get("address_text") or "").strip() or None,
         status=KycStatus.PENDING,
         submitted_at=now_utc(),
     )
@@ -180,7 +188,7 @@ async def submit_kyc(payload: dict[str, Any], user: CurrentUser):
             event_type=AdminNotificationEventType.KYC_SUBMITTED,
             level=NotificationLevel.INFO,
             title=f"KYC submitted by {user.full_name}",
-            message=f"PAN {payload.get('pan') or user.kyc.pan or '—'} · review pending",
+            message=f"{id_type.value} ••••{id_number[-4:]} · review pending",
             link="/kyc",
             reference_type="KycSubmission",
             reference_id=str(submission.id),

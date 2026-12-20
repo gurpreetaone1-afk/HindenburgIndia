@@ -382,14 +382,7 @@ export const KycAPI = {
       api.post("/user/kyc/upload", fd, { headers: { "Content-Type": "multipart/form-data" } })
     );
   },
-  submit: (body: {
-    id_proof_type: "PAN";
-    id_proof_number: string;
-    id_proof_url: string;
-    address_proof_type: "AADHAAR";
-    address_proof_url: string;
-    address_text: string;
-  }) => unwrap<KycState>(api.post("/user/kyc/submit", body)),
+  submit: (body: { id_proof_number: string; id_proof_url: string; address_text?: string }) => unwrap<KycState>(api.post("/user/kyc/submit", body)),
 };
 
 // Shape returned by `WalletAPI.wdRules`. Both rules carry the same set of

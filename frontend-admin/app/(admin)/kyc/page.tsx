@@ -29,7 +29,7 @@ type KycRow = {
   id_proof_type: string;
   id_proof_number: string | null;
   id_proof_url: string | null;
-  address_proof_type: string;
+  address_proof_type: string | null;
   address_proof_url: string | null;
   address_text: string | null;
   status: string;
@@ -208,6 +208,7 @@ export default function AdminKycPage() {
                     </button>
                   )}
                 </div>
+                {r.address_proof_type && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-muted-foreground">
                     Address:{" "}
@@ -224,6 +225,7 @@ export default function AdminKycPage() {
                     </button>
                   )}
                 </div>
+                )}
                 {r.address_text && (
                   <div className="text-muted-foreground">
                     <span className="text-[9px] uppercase tracking-wider">Address</span>

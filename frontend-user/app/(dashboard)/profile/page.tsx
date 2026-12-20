@@ -192,7 +192,7 @@ function ProfileDesktop() {
             icon={IdCard}
             tone={kyc.status === "APPROVED" ? "buy" : "warn"}
             label="KYC verification"
-            sub="PAN & Aadhaar"
+            sub="PAN or Aadhaar"
             badge={KYC_STATUS_LABEL[kyc.status].split(" —")[0]}
             badgeTone={kyc.status === "APPROVED" ? "buy" : "warn"}
             onClick={() => setSubView("kyc")}
@@ -922,22 +922,19 @@ function KycForm({ kyc }: { kyc: ReturnType<typeof useKyc> }) {
       </div>
       {kyc.canSubmit ? (
         <>
-          <Field label="PAN number">
+          <Field label="PAN / Aadhaar number">
             <Input
-              value={kyc.pan}
-              onChange={(e) => kyc.setPan(e.target.value.toUpperCase())}
-              placeholder="ABCDE1234F"
-              maxLength={10}
+              value={kyc.idNumber}
+              onChange={(e) => kyc.setIdNumber(e.target.value.toUpperCase())}
+              placeholder="ABCDE1234F or 1234 5678 9012"
+              maxLength={14}
               className="font-mono uppercase"
             />
           </Field>
-          <Field label="PAN card (photo or PDF)">
-            <KycFileInput onPick={kyc.setPanFile} />
+          <Field label="Photo of PAN or Aadhaar card">
+            <KycFileInput onPick={kyc.setDocFile} />
           </Field>
-          <Field label="Aadhaar card (photo or PDF)">
-            <KycFileInput onPick={kyc.setAadhaarFile} />
-          </Field>
-          <Field label="Address (as on Aadhaar)">
+          <Field label="Address (optional)">
             <textarea
               value={kyc.address}
               onChange={(e) => kyc.setAddress(e.target.value)}
