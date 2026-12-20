@@ -257,3 +257,21 @@ async def descendants_of(user_id: PydanticObjectId, *, max_depth: int = 6) -> li
         next_frontier = [c.id for c in children]  # type: ignore[misc]
         frontier = next_frontier
     return out
+
+
+async def kyc_enabled_for(user: User) -> bool:
+    """KYC (Aadhaar / PAN upload + review) is OFF unless the super-admin
+    ticked "KYC" (`admin_permissions.kyc`) on the owning sub-admin.
+    SUPER_ADMIN: always. ADMIN: its own flag. BROKER / CLIENT: their
+    assigned admin's flag (super-admin pool users: off)."""
+    if user.role == UserRole.SUPER_ADMIN:
+        return True
+    owner = user
+    if user.role != UserRole.ADMIN:
+        owner = await User.get(user.assigned_admin_id) if user.assigned_admin_id else None
+    return bool(
+        owner is not None
+        and owner.role == UserRole.ADMIN
+        and owner.admin_permissions is not None
+        and owner.admin_permissions.kyc
+    )

@@ -41,6 +41,7 @@ import {
 } from "@/lib/useSupport";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { KYC_STATUS_LABEL, useKyc } from "@/lib/useKyc";
 import { ApkProfileScreen } from "@/components/apk/profile/ProfileScreen";
 
 /**
@@ -63,7 +64,8 @@ type SubView =
   | "security"
   | "appearance"
   | "support"
-  | "api-access";
+  | "api-access"
+  | "kyc";
 
 export default function ProfilePage() {
   return useIsMobile() ? <ApkProfileScreen /> : <ProfileDesktop />;
@@ -109,6 +111,7 @@ function ProfileDesktop() {
   useEffect(() => {
     if (me?.full_name) setName(me.full_name);
   }, [me?.full_name]);
+  const kyc = useKyc();
 
   // Only a genuinely-logged-out state (no cached user AND nothing fetched)
   // shows the loader / error wall now.
@@ -145,6 +148,7 @@ function ProfileDesktop() {
         {subView === "appearance" && <AppearanceForm />}
         {subView === "support" && <SupportLinks />}
         {subView === "api-access" && <ApiAccessForm />}
+        {subView === "kyc" && <KycForm kyc={kyc} />}
       </SubScreen>
     );
   }
@@ -183,6 +187,17 @@ function ProfileDesktop() {
           sub="Submit your API key for admin approval"
           onClick={() => setSubView("api-access")}
         />
+        {kyc.enabled && (
+          <ListRow
+            icon={IdCard}
+            tone={kyc.status === "APPROVED" ? "buy" : "warn"}
+            label="KYC verification"
+            sub="PAN & Aadhaar"
+            badge={KYC_STATUS_LABEL[kyc.status].split(" —")[0]}
+            badgeTone={kyc.status === "APPROVED" ? "buy" : "warn"}
+            onClick={() => setSubView("kyc")}
+          />
+        )}
       </ListGroup>
 
       <ListGroup title="Trading & reports">
@@ -284,6 +299,8 @@ function subViewTitle(v: SubView): string {
       return "Help & support";
     case "api-access":
       return "API Access";
+    case "kyc":
+      return "KYC verification";
     default:
       return "Profile";
   }
@@ -886,6 +903,72 @@ async function save(name: string, refetch: () => any) {
   } catch (e: any) {
     toast.error(e.message);
   }
+}
+
+function KycForm({ kyc }: { kyc: ReturnType<typeof useKyc> }) {
+  const reason = kyc.data?.rejection_reason || kyc.data?.admin_remark;
+  return (
+    <div className="space-y-4">
+      <div
+        className={cn(
+          "rounded-lg border px-3 py-2 text-sm",
+          kyc.status === "APPROVED"
+            ? "border-buy/40 bg-buy/10 text-buy"
+            : "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+        )}
+      >
+        Status: <b>{KYC_STATUS_LABEL[kyc.status]}</b>
+        {reason && kyc.canSubmit ? <div className="mt-1 text-xs">Reason: {reason}</div> : null}
+      </div>
+      {kyc.canSubmit ? (
+        <>
+          <Field label="PAN number">
+            <Input
+              value={kyc.pan}
+              onChange={(e) => kyc.setPan(e.target.value.toUpperCase())}
+              placeholder="ABCDE1234F"
+              maxLength={10}
+              className="font-mono uppercase"
+            />
+          </Field>
+          <Field label="PAN card (photo or PDF)">
+            <KycFileInput onPick={kyc.setPanFile} />
+          </Field>
+          <Field label="Aadhaar card (photo or PDF)">
+            <KycFileInput onPick={kyc.setAadhaarFile} />
+          </Field>
+          <Field label="Address (as on Aadhaar)">
+            <textarea
+              value={kyc.address}
+              onChange={(e) => kyc.setAddress(e.target.value)}
+              rows={3}
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            />
+          </Field>
+          <Button onClick={kyc.send} disabled={kyc.busy}>
+            {kyc.busy ? "Submitting…" : "Submit KYC"}
+          </Button>
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          {kyc.status === "PENDING"
+            ? "Your documents are with the admin for review."
+            : "Your KYC is verified."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function KycFileInput({ onPick }: { onPick: (f: File | null) => void }) {
+  return (
+    <input
+      type="file"
+      accept="image/*,application/pdf"
+      onChange={(e) => onPick(e.target.files?.[0] ?? null)}
+      className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-primary/10 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-primary"
+    />
+  );
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {

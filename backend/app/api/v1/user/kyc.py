@@ -16,9 +16,20 @@ from app.models.kyc import (
     KycSubmission,
 )
 from app.schemas.common import APIResponse
+from app.services.user_service import kyc_enabled_for
 from app.utils.time_utils import now_utc
+from app.utils.validators import is_valid_pan
 
 router = APIRouter(prefix="/kyc", tags=["user-kyc"])
+
+_KYC_OFF = "KYC is not available on your account."
+
+
+async def _require_kyc(user) -> None:
+    """Upload / submit only when the super-admin enabled KYC for this
+    user's admin (see user_service.kyc_enabled_for)."""
+    if not await kyc_enabled_for(user):
+        raise HTTPException(status_code=403, detail=_KYC_OFF)
 
 # Proof images saved to ./uploads/kyc/<user_id>/<uuid>.<ext> and served via
 # the same StaticFiles mount used by deposit screenshots.
@@ -49,6 +60,7 @@ def _serialise(s: KycSubmission) -> dict[str, Any]:
 async def upload_proof(user: CurrentUser, file: UploadFile = File(...)):
     """Stage a single proof image. Returns ``{ url }`` to attach to the
     submit payload. Accepts PNG / JPG / WEBP / PDF up to 8 MB."""
+    await _require_kyc(user)
     ext = (Path(file.filename or "").suffix or "").lower()
     if ext not in ALLOWED_EXTS:
         raise HTTPException(
@@ -76,7 +88,10 @@ async def upload_proof(user: CurrentUser, file: UploadFile = File(...)):
 async def get_kyc(user: CurrentUser):
     """Latest submission for the user — frontend uses status to decide
     between showing the submit form, the pending banner, or the verified
-    badge. Falls back to ``{ status: "NONE" }`` when nothing's submitted yet."""
+    badge. Falls back to ``{ status: "NONE" }`` when nothing's submitted yet.
+    ``enabled`` false → the apps hide KYC entirely."""
+    if not await kyc_enabled_for(user):
+        return APIResponse(data={"enabled": False, "status": "NONE"})
     latest = (
         await KycSubmission.find(KycSubmission.user_id == user.id)
         .sort("-created_at")
@@ -84,8 +99,10 @@ async def get_kyc(user: CurrentUser):
         .to_list()
     )
     if not latest:
-        return APIResponse(data={"status": "NONE", "user_kyc": user.kyc.model_dump()})
-    return APIResponse(data={**_serialise(latest[0]), "user_kyc": user.kyc.model_dump()})
+        return APIResponse(data={"enabled": True, "status": "NONE", "user_kyc": user.kyc.model_dump()})
+    return APIResponse(
+        data={"enabled": True, **_serialise(latest[0]), "user_kyc": user.kyc.model_dump()}
+    )
 
 
 @router.post("/submit", response_model=APIResponse[dict])
@@ -93,6 +110,7 @@ async def submit_kyc(payload: dict[str, Any], user: CurrentUser):
     """Create a new submission (or replace a rejected one). Required body
     fields: ``id_proof_type, id_proof_url, address_proof_type,
     address_proof_url, address_text``. Optional: ``id_proof_number``."""
+    await _require_kyc(user)
     # If there's already an APPROVED submission, refuse to overwrite — admin
     # must explicitly reject the previous one first.
     existing = (
@@ -122,11 +140,14 @@ async def submit_kyc(payload: dict[str, Any], user: CurrentUser):
         raise HTTPException(status_code=400, detail="Both proof images are required")
     if len(addr_text) < 10:
         raise HTTPException(status_code=400, detail="Address must be at least 10 characters")
+    id_number = (payload.get("id_proof_number") or "").strip().upper() or None
+    if id_type == KycIdProofType.PAN and id_number and not is_valid_pan(id_number):
+        raise HTTPException(status_code=400, detail="Invalid PAN number (format ABCDE1234F)")
 
     submission = KycSubmission(
         user_id=user.id,
         id_proof_type=id_type,
-        id_proof_number=(payload.get("id_proof_number") or "").strip() or None,
+        id_proof_number=id_number,
         id_proof_url=id_url,
         address_proof_type=addr_type,
         address_proof_url=addr_url,

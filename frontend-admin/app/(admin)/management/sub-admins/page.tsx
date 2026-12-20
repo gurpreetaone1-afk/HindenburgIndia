@@ -48,7 +48,7 @@ import type { AdminPermissions } from "@/types";
 
 const PERMISSION_LABELS: Array<{ key: keyof AdminPermissions; label: string }> = [
   { key: "users", label: "Users" },
-  { key: "kyc", label: "KYC review" },
+  { key: "kyc", label: "KYC (Aadhaar / PAN upload for its users)" },
   { key: "deposits", label: "Deposits" },
   { key: "withdrawals", label: "Withdrawals" },
   { key: "banks", label: "Bank accounts" },

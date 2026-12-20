@@ -13,6 +13,7 @@ from fastapi import APIRouter, Request, status
 from app.core.dependencies import CurrentAdmin
 from app.core.exceptions import InvalidCredentialsError
 from app.core.rate_limit import rate_limit
+from app.models._base import PermissionLevel
 from app.models.audit_log import AuditAction
 from app.models.user import User, UserRole
 from app.schemas.admin.auth import AdminLoginRequest, AdminTokenPair, AdminUserOut
@@ -80,6 +81,17 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "0.0.0.0"
 
 
+async def _broker_perms_out(user: User):
+    """Broker permissions as the panel sees them: KYC stays OFF unless the
+    broker's sub-admin has KYC enabled (user_service.kyc_enabled_for)."""
+    from app.services.user_service import kyc_enabled_for
+
+    bp = user.broker_permissions
+    if bp is None or await kyc_enabled_for(user):
+        return bp
+    return bp.model_copy(update={"kyc": PermissionLevel.OFF})
+
+
 @router.post(
     "/login",
     response_model=APIResponse[AdminTokenPair],
@@ -125,7 +137,7 @@ async def admin_login(payload: AdminLoginRequest, request: Request):
                     if admin_user.pnl_share_pct is not None
                     else None
                 ),
-                broker_permissions=admin_user.broker_permissions,
+                broker_permissions=await _broker_perms_out(admin_user),
                 assigned_broker_id=(
                     str(admin_user.assigned_broker_id)
                     if admin_user.assigned_broker_id
@@ -166,7 +178,7 @@ async def admin_refresh(payload: RefreshRequest):
                     if admin_user.pnl_share_pct is not None
                     else None
                 ),
-                broker_permissions=admin_user.broker_permissions,
+                broker_permissions=await _broker_perms_out(admin_user),
                 assigned_broker_id=(
                     str(admin_user.assigned_broker_id)
                     if admin_user.assigned_broker_id
@@ -226,7 +238,7 @@ async def admin_me(admin: CurrentAdmin):
             role=admin.role.value,
             last_login_at=admin.last_login_at.isoformat() if admin.last_login_at else None,
             admin_permissions=admin.admin_permissions,
-            broker_permissions=admin.broker_permissions,
+            broker_permissions=await _broker_perms_out(admin),
             pnl_share_pct=(
                 str(admin.pnl_share_pct) if admin.pnl_share_pct is not None else None
             ),

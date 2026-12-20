@@ -436,6 +436,12 @@ def require_perm(perm: str, mode: str = "read"):
             raise InsufficientPermissionsError(
                 f"Permission '{perm}' requires {required.value} (have {actual.value})"
             )
+        if perm == "kyc":
+            # KYC exists only under a sub-admin the super-admin enabled it for.
+            from app.services.user_service import kyc_enabled_for
+
+            if not await kyc_enabled_for(admin):
+                raise InsufficientPermissionsError("Permission 'kyc' not granted")
         return admin
 
     return _dep

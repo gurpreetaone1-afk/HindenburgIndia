@@ -362,6 +362,36 @@ export const ApiAccessAPI = {
   submit: (api_key: string) => unwrap<ApiAccessState>(api.post("/user/api-access", { api_key })),
 };
 
+// KYC (PAN + Aadhaar). `enabled` is false unless the super-admin turned KYC
+// on for this user's admin; the apps then hide KYC entirely.
+export interface KycState {
+  enabled: boolean;
+  status: "NONE" | "PENDING" | "APPROVED" | "REJECTED" | "RESUBMIT";
+  id_proof_number?: string | null;
+  submitted_at?: string | null;
+  rejection_reason?: string | null;
+  admin_remark?: string | null;
+}
+
+export const KycAPI = {
+  get: () => unwrap<KycState>(api.get("/user/kyc")),
+  upload: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return unwrap<{ url: string; size: number }>(
+      api.post("/user/kyc/upload", fd, { headers: { "Content-Type": "multipart/form-data" } })
+    );
+  },
+  submit: (body: {
+    id_proof_type: "PAN";
+    id_proof_number: string;
+    id_proof_url: string;
+    address_proof_type: "AADHAAR";
+    address_proof_url: string;
+    address_text: string;
+  }) => unwrap<KycState>(api.post("/user/kyc/submit", body)),
+};
+
 // Shape returned by `WalletAPI.wdRules`. Both rules carry the same set of
 // fields — backend serialises Decimal128 amounts as strings, weekday list
 // as 0=Mon..6=Sun ints, time windows as ISO HH:MM strings.

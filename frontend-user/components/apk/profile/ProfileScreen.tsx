@@ -35,6 +35,7 @@ import {
   IoMailOutline,
   IoLogOutOutline,
   IoInformationCircleOutline,
+  IoIdCardOutline,
 } from "react-icons/io5";
 import { ApiAccessAPI, type ApiAccessState } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -44,6 +45,7 @@ import { Screen, Input, GradientButton, Loader, fmt, useConfirm } from "@/compon
 import { useBrandName, useLeave, walletQ } from "@/components/apk/wallet/common";
 import { Avatar, Row, Section, useMe } from "./parts";
 import { useOpenRealAccount } from "@/lib/useOpenRealAccount";
+import { KYC_STATUS_LABEL, useKyc } from "@/lib/useKyc";
 
 export function ApkProfileScreen() {
   const brand = useBrandName();
@@ -142,6 +144,7 @@ export function ApkProfileScreen() {
           <Section title="Account">
             <Row icon={<IoPersonOutline size={20} />} title="Account details" subtitle="Name, email, mobile" divider href="/profile/account" />
             <ApiAccessRow />
+            <KycRow />
             <Row icon={<IoCardOutline size={20} />} title="Bank accounts" subtitle="Linked payout accounts" divider href="/wallet/banks" />
             <Row
               icon={<IoShieldCheckmarkOutline size={20} />}
@@ -328,6 +331,76 @@ function ApiAccessRow() {
                 </div>
               ) : null}
             </>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** KYC (PAN + Aadhaar) — expandable row, shown only when the super-admin
+ *  enabled KYC for this user's admin. Logic = desktop KycForm (useKyc). */
+function KycRow() {
+  const kyc = useKyc();
+  const [expanded, setExpanded] = useState(false);
+  if (!kyc.enabled) return null;
+  const verified = kyc.status === "APPROVED";
+  const reason = kyc.data?.rejection_reason || kyc.data?.admin_remark;
+  const file = "block w-full text-[12px] text-apk-muted file:mr-3 file:rounded-md file:border-0 file:bg-apk-elevated file:px-3 file:py-1.5 file:text-[12px] file:font-semibold file:text-apk-text";
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        className="flex w-full items-center border-b border-apk-border px-1 py-3.5 text-left"
+      >
+        <IoIdCardOutline size={20} className="mr-3.5 text-apk-muted" />
+        <span className="flex-1">
+          <span className="block text-[15px] font-medium text-apk-text">KYC verification</span>
+          <span className={cn("mt-0.5 flex items-center gap-[5px] text-[12px]", verified ? "text-apk-buy" : "text-apk-muted")}>
+            {verified ? <IoCheckmarkCircle size={13} /> : <IoTimeOutline size={13} />} {KYC_STATUS_LABEL[kyc.status]}
+          </span>
+        </span>
+        {expanded ? <IoChevronUp size={18} className="text-apk-dim" /> : <IoChevronDown size={18} className="text-apk-dim" />}
+      </button>
+      {expanded ? (
+        <div className="flex flex-col gap-3 px-1 pb-2 pt-2.5">
+          {reason && kyc.canSubmit ? <div className="text-[12px] text-apk-sell">Reason: {reason}</div> : null}
+          {kyc.canSubmit ? (
+            <>
+              <Input
+                label="PAN number"
+                value={kyc.pan}
+                onChange={(e) => kyc.setPan(e.target.value.toUpperCase())}
+                placeholder="ABCDE1234F"
+                maxLength={10}
+                className="font-mono uppercase"
+              />
+              <label className="flex flex-col gap-1">
+                <span className="ml-1 text-[12px] text-apk-muted">PAN card (photo or PDF)</span>
+                <input type="file" accept="image/*,application/pdf" className={file} onChange={(e) => kyc.setPanFile(e.target.files?.[0] ?? null)} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="ml-1 text-[12px] text-apk-muted">Aadhaar card (photo or PDF)</span>
+                <input type="file" accept="image/*,application/pdf" className={file} onChange={(e) => kyc.setAadhaarFile(e.target.files?.[0] ?? null)} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="ml-1 text-[12px] text-apk-muted">Address (as on Aadhaar)</span>
+                <textarea
+                  value={kyc.address}
+                  onChange={(e) => kyc.setAddress(e.target.value)}
+                  rows={3}
+                  className="rounded-lg border border-apk-border bg-apk-elevated px-3 py-2 text-[14px] text-apk-text"
+                />
+              </label>
+              <GradientButton label="Submit KYC" loading={kyc.busy} onClick={kyc.send} />
+            </>
+          ) : (
+            <div className={cn("text-center text-[12px]", verified ? "text-apk-buy" : "text-apk-dim")}>
+              {verified ? "Your KYC is verified." : "Your documents are with the admin for review."}
+            </div>
           )}
         </div>
       ) : null}
