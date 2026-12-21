@@ -500,6 +500,35 @@ async def save_logo(admin: User, *, content: bytes, mime: str) -> User:
 
 
 # ── DNS + SSL provisioning ────────────────────────────────────────────
+# Bypass the system resolver: it (and Hostinger's upstream) caches NXDOMAIN
+# for up to an hour when an admin presses Verify before the records exist.
+_PUBLIC_DNS: Final = ("8.8.8.8", "1.1.1.1", "8.8.4.4", "1.0.0.1")
+
+
+async def _public_a_records(host: str) -> tuple[set[str], list[str]]:
+    """Union of the A answers from every public resolver, asked in parallel.
+    A single resolver can still hold a negative-cached NXDOMAIN from a
+    check made before the domain existed (indiafx.live, 2026-12-21: 8.8.4.4
+    said NXDOMAIN while the other three had the IP), so one stale answer
+    must not fail the check."""
+    import dns.asyncresolver
+    import dns.exception
+
+    async def ask(ns: str) -> tuple[set[str], str | None]:
+        r = dns.asyncresolver.Resolver(configure=False)
+        r.nameservers = [ns]
+        r.lifetime = 5.0
+        r.cache = None
+        try:
+            return {a.address for a in await r.resolve(host, "A")}, None
+        except dns.exception.DNSException as exc:
+            return set(), exc.__class__.__name__
+
+    results = await asyncio.gather(*(ask(ns) for ns in _PUBLIC_DNS))
+    ips: set[str] = set().union(*(r[0] for r in results))
+    return ips, sorted({r[1] for r in results if r[1]})
+
+
 async def check_dns_a_record(domain: str) -> tuple[bool, str | None]:
     """Resolve A records for both apex + www and confirm at least one
     points at ``settings.PLATFORM_PUBLIC_IP``.
@@ -517,50 +546,20 @@ async def check_dns_a_record(domain: str) -> tuple[bool, str | None]:
         )
 
     try:
-        import dns.resolver  # type: ignore
-        import dns.exception  # type: ignore
+        import dns.asyncresolver  # type: ignore  # noqa: F401
     except ImportError:
         return False, (
             "dnspython is not installed in the backend env; "
             "run `pip install dnspython` and redeploy."
         )
 
-    apex_ok = False
-    www_ok = False
     seen: list[str] = []
-
-    # Bypass the system resolver (e.g. systemd-resolved, dnsmasq) and
-    # query Google + Cloudflare directly. Two reasons:
-    #   1. The system resolver aggressively caches NXDOMAIN. If an admin
-    #      added their A records minutes after we first checked, the
-    #      negative cache (typically 15s–1h) keeps returning NXDOMAIN
-    #      until it expires — manifesting as the bug where `dig` from
-    #      the same host shows the right IP but our verify endpoint
-    #      keeps failing.
-    #   2. Public resolvers see the latest authoritative answer fastest
-    #      and have no per-tenant negative cache that can wedge us.
-    # Hardcoded list is fine — these are rock-solid and we just need a
-    # working answer; if all four are down DNS itself is broken.
-    resolver = dns.resolver.Resolver(configure=False)
-    resolver.nameservers = ["8.8.8.8", "1.1.1.1", "8.8.4.4", "1.0.0.1"]
-    resolver.lifetime = 5.0
-    resolver.timeout = 5.0
-    # Disable our own negative cache so a stale NXDOMAIN from this
-    # process can't bite a subsequent retry inside the same worker.
-    resolver.cache = None
-
-    for host, target_flag in ((domain, "apex"), (f"www.{domain}", "www")):
-        try:
-            answers = resolver.resolve(host, "A")
-            ips = {rdata.address for rdata in answers}
-            seen.append(f"{host}={','.join(sorted(ips)) or 'none'}")
-            if target_ip in ips:
-                if target_flag == "apex":
-                    apex_ok = True
-                else:
-                    www_ok = True
-        except dns.exception.DNSException as exc:
-            seen.append(f"{host}=ERR({exc.__class__.__name__})")
+    apex_ok = False
+    for host in (domain, f"www.{domain}"):
+        ips, errs = await _public_a_records(host)
+        seen.append(f"{host}={','.join(sorted(ips)) if ips else 'ERR(' + ','.join(errs) + ')'}")
+        if host == domain:
+            apex_ok = target_ip in ips
 
     # Apex MUST resolve to us (it's the canonical record). www is
     # nice-to-have — if it doesn't, we let certbot fail naturally on
