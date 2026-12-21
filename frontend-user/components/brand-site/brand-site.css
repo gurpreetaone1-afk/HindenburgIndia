@@ -1,7 +1,8 @@
-/* One-screen site for an admin's custom domain (BrandSite.tsx). */
+/* Own-site website for an admin's custom domain (components/brand-site). */
 
 .bs-root {
   --bs-ink: #121c38;
+  --bs-panel: #18244a;
   --bs-marigold: #f5a524;
   --bs-cream: #f3ead2;
   --bs-muted: #a4adc8;
@@ -18,6 +19,22 @@
   background:
     radial-gradient(55% 45% at 50% 50%, rgb(18 28 56 / 0.82), rgb(18 28 56 / 0.35) 70%, transparent 100%),
     linear-gradient(to top, rgb(18 28 56 / 0.95), rgb(18 28 56 / 0.7) 16%, transparent 38%);
+}
+
+/* Inner-page header: a static slice of the home streak field, fading out
+   towards the title on the left. */
+.bs-page-streaks {
+  background: repeating-linear-gradient(
+    124deg,
+    rgb(245 165 36 / 0.35) 0 2px,
+    transparent 2px 9px,
+    rgb(134 169 185 / 0.28) 9px 11px,
+    transparent 11px 19px,
+    rgb(243 234 210 / 0.2) 19px 20px,
+    transparent 20px 27px
+  );
+  -webkit-mask-image: linear-gradient(to left, #000 0%, transparent 65%);
+  mask-image: linear-gradient(to left, #000 0%, transparent 65%);
 }
 
 /* Odometer: each digit is a 0-9 reel that rolls to the new value. */
@@ -40,8 +57,45 @@
   height: 1em;
 }
 
+/* Market-watch row flash when a price moves. */
+.bs-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: bs-flash 900ms ease-out forwards;
+}
+.bs-flash-up {
+  background: rgb(16 185 129 / 0.16);
+}
+.bs-flash-down {
+  background: rgb(239 68 68 / 0.16);
+}
+@keyframes bs-flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.bs-pulse {
+  animation: bs-pulse 1.6s ease-in-out infinite;
+}
+@keyframes bs-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bs-odo-reel {
     transition: none;
+  }
+  .bs-flash {
+    display: none;
+  }
+  .bs-pulse {
+    animation: none;
   }
 }

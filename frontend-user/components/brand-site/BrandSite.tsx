@@ -1,117 +1,31 @@
 "use client";
 
-// One-screen site for an admin's custom domain (OWN_SITE_HOSTS in
-// app/(landing)/page.tsx) instead of the platform landing page: animated
-// streak-chart background, "Trade now" = instant demo login, Log in /
-// Register in the header, live index strip from the public /ws/marketdata.
+// Home page of the own-site website (lib/own-site.ts): full-screen hero with
+// the streak-chart animation, then live board, markets, platform, steps,
+// numbers, FAQ. Shared pieces live in ./kit.
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { MotionConfig, motion } from "framer-motion";
-import { toast } from "sonner";
-import { AuthAPI } from "@/lib/api";
-import { STORAGE_KEYS, WS_URL } from "@/lib/constants";
-import { useAuthStore } from "@/stores/authStore";
-import "./brand-site.css";
-
-const INDICES = [
-  { token: "256265", name: "NIFTY 50" },
-  { token: "265", name: "SENSEX" },
-  { token: "260105", name: "NIFTY BANK" },
-];
-
-const EASE = [0.2, 0.8, 0.2, 1] as const;
-const money = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-type Quote = { ltp: number; base: number | null };
-
-function useLiveQuotes() {
-  const [quotes, setQuotes] = useState<Record<string, Quote>>({});
-  useEffect(() => {
-    let ws: WebSocket | null = null;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let stopped = false;
-    const open = () => {
-      ws = new WebSocket(`${WS_URL}/ws/marketdata`);
-      ws.onopen = () => ws?.send(JSON.stringify({ type: "subscribe", tokens: INDICES.map((i) => i.token) }));
-      ws.onmessage = (e) => {
-        let m: any;
-        try {
-          m = JSON.parse(e.data);
-        } catch {
-          return;
-        }
-        if (m?.type !== "tick" && m?.type !== "snapshot") return;
-        const list: any[] = Array.isArray(m.payload) ? m.payload : [m.payload];
-        setQuotes((prev) => {
-          const next = { ...prev };
-          for (const t of list) {
-            const tok = String(t?.token ?? "");
-            const ltp = Number(t?.ltp);
-            if (!tok || !Number.isFinite(ltp) || ltp <= 0) continue;
-            next[tok] = { ltp, base: Number(t.prev_close ?? t.close) || prev[tok]?.base || null };
-          }
-          return next;
-        });
-      };
-      ws.onclose = () => {
-        if (!stopped) retry = setTimeout(open, 5000);
-      };
-    };
-    open();
-    return () => {
-      stopped = true;
-      clearTimeout(retry);
-      ws?.close();
-    };
-  }, []);
-  return quotes;
-}
-
-function useTradeNow() {
-  const router = useRouter();
-  const user = useAuthStore((s) => s.user);
-  const setSession = useAuthStore((s) => s.setSession);
-  const [busy, setBusy] = useState(false);
-  async function go() {
-    if (user && window.localStorage.getItem(STORAGE_KEYS.refreshToken)) return router.push("/dashboard");
-    setBusy(true);
-    try {
-      const pair = await AuthAPI.demoLogin();
-      setSession(pair as any);
-      toast.success("Demo ready with ₹50,00,000 virtual money");
-      router.push("/dashboard");
-    } catch {
-      toast.error("Couldn't open the demo. Try again in a moment.");
-      setBusy(false);
-    }
-  }
-  return { go, busy };
-}
-
-/** Each digit is a 0-9 reel; changing `value` rolls the reels. */
-function Odometer({ value }: { value: string }) {
-  const chars = value.split("");
-  return (
-    <span className="bs-odo" aria-hidden>
-      {chars.map((c, i) => {
-        const key = chars.length - i; // keyed from the right so a digit keeps its reel
-        return /\d/.test(c) ? (
-          <span key={key} className="bs-odo-slot">
-            <span className="bs-odo-reel" style={{ transform: `translateY(-${Number(c) * 10}%)` }}>
-              {"0123456789".split("").map((d) => (
-                <span key={d}>{d}</span>
-              ))}
-            </span>
-          </span>
-        ) : (
-          <span key={key}>{c}</span>
-        );
-      })}
-    </span>
-  );
-}
+import { useEffect, useRef, type ReactNode } from "react";
+import { motion } from "framer-motion";
+import { BellRing, BookOpenText, ChartLine, Layers, SlidersHorizontal, Zap } from "lucide-react";
+import {
+  BOARD,
+  Change,
+  CtaBand,
+  EASE,
+  Faq,
+  INDICES,
+  LiveBoard,
+  LivePrice,
+  Shell,
+  SiteFooter,
+  SiteHeader,
+  Stats,
+  TradeNowButton,
+  focus,
+  useLiveQuotes,
+  type Quote,
+} from "./kit";
 
 const STREAK_COLORS = ["#f5a524", "#f3ead2", "#e2c35c", "#86a9b9", "#4a6797", "#c98a1c"];
 
@@ -196,55 +110,124 @@ function StreakField() {
   return <canvas ref={ref} aria-hidden className="absolute inset-0 h-full w-full" />;
 }
 
-const focus = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--bs-marigold)]";
-
-function Brand({ brand, logoUrl }: { brand: string; logoUrl: string | null }) {
+function IndexStrip({ quotes }: { quotes: Record<string, Quote> }) {
   return (
-    <Link href="/" className={`flex items-center gap-2.5 rounded-md ${focus}`}>
-      {logoUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={logoUrl} alt="" className="h-8 w-auto" />
-      ) : (
-        <span className="bs-cond grid size-8 place-items-center rounded-lg bg-[var(--bs-marigold)] text-lg font-extrabold text-[var(--bs-ink)]">
-          {brand.charAt(0).toUpperCase()}
-        </span>
-      )}
-      <span className="text-xl font-semibold tracking-tight text-[var(--bs-cream)]">{brand}</span>
+    <div className="flex gap-6 sm:gap-8">
+      {INDICES.map((i) => (
+        <div key={i.token} className="min-w-0">
+          <div className="text-[11px] font-semibold text-[var(--bs-muted)]">{i.name}</div>
+          <div className="bs-cond mt-1 text-xl font-semibold sm:text-2xl">
+            <LivePrice q={quotes[i.token]} />
+          </div>
+          <Change q={quotes[i.token]} className="text-xs" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Hero({ quotes }: { quotes: Record<string, Quote> }) {
+  return (
+    <section className="relative flex min-h-[100svh] flex-col overflow-hidden">
+      <motion.div className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1.6 }}>
+        <StreakField />
+      </motion.div>
+      {/* Keeps the headline readable over the streaks. */}
+      <div className="bs-veil pointer-events-none absolute inset-0" />
+
+      <SiteHeader overlay />
+
+      <motion.div
+        className="relative z-10 flex flex-1 flex-col items-center justify-center px-5 text-center"
+        initial="hidden"
+        animate="show"
+        variants={{ show: { transition: { staggerChildren: 0.12, delayChildren: 0.2 } } }}
+      >
+        <h1 className="text-[clamp(3rem,9vw,7rem)] font-medium leading-[0.95] tracking-[-0.04em] text-[var(--bs-cream)]">
+          {["Trade every", "Indian market."].map((line) => (
+            <motion.span
+              key={line}
+              className="block"
+              variants={{ hidden: { opacity: 0, y: 30 }, show: { opacity: 1, y: 0, transition: { duration: 0.8, ease: EASE } } }}
+            >
+              {line}
+            </motion.span>
+          ))}
+        </h1>
+        <motion.div
+          className="mt-10 flex flex-col items-center gap-3"
+          variants={{ hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.7, ease: EASE } } }}
+        >
+          <TradeNowButton className="px-10 py-4 text-lg" />
+          <p className="text-sm text-[var(--bs-muted)]">Opens a demo with ₹50,00,000 virtual money. No KYC, no deposit.</p>
+        </motion.div>
+      </motion.div>
+
+      <motion.div
+        className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-6 px-5 pb-7 sm:px-8 md:flex-row md:items-end md:justify-between"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.8, delay: 0.9 }}
+      >
+        <p className="max-w-[44ch] text-sm leading-relaxed text-[var(--bs-muted)]">
+          Live NSE, BSE and MCX prices. Stocks, F&amp;O and commodities on one account. Trading carries a risk of loss.
+        </p>
+        <IndexStrip quotes={quotes} />
+      </motion.div>
+    </section>
+  );
+}
+
+function H2({ children }: { children: ReactNode }) {
+  return <h2 className="text-[clamp(2rem,4.5vw,3.2rem)] font-medium leading-[1.05] tracking-[-0.03em] text-white">{children}</h2>;
+}
+
+function MoreLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className={`mt-6 inline-block rounded-md font-semibold text-[var(--bs-marigold)] underline-offset-4 hover:underline ${focus}`}
+    >
+      {children}
     </Link>
   );
 }
 
-function IndexStrip() {
-  const quotes = useLiveQuotes();
-  return (
-    <div className="flex gap-6 sm:gap-8">
-      {INDICES.map((i) => {
-        const q = quotes[i.token];
-        const pct = q?.base ? ((q.ltp - q.base) / q.base) * 100 : null;
-        return (
-          <div key={i.token} className="min-w-0">
-            <div className="text-[11px] font-semibold text-[var(--bs-muted)]">{i.name}</div>
-            <div className="bs-cond mt-1 text-xl font-semibold text-[var(--bs-cream)] sm:text-2xl">
-              {q ? (
-                <>
-                  <span className="sr-only">{money(q.ltp)}</span>
-                  <Odometer value={money(q.ltp)} />
-                </>
-              ) : (
-                "—"
-              )}
-            </div>
-            {pct !== null && (
-              <div className={`text-xs font-semibold tabular-nums ${pct >= 0 ? "text-[#10b981]" : "text-[#ef4444]"}`}>
-                {pct >= 0 ? "▲" : "▼"} {Math.abs(pct).toFixed(2)}%
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+const SEGMENTS = [
+  {
+    title: "Stocks",
+    where: "NSE and BSE",
+    body: "Buy and sell shares intraday or carry them forward.",
+    eg: "RELIANCE, HDFC BANK, TCS, INFY",
+  },
+  {
+    title: "Futures & options",
+    where: "NSE and BSE",
+    body: "Index and stock F&O with a live option chain.",
+    eg: "NIFTY, BANKNIFTY, SENSEX",
+  },
+  {
+    title: "Commodities",
+    where: "MCX",
+    body: "Futures and options on metals and energy.",
+    eg: "GOLD, SILVER, CRUDEOIL, NATURALGAS",
+  },
+];
+
+const FEATURES = [
+  { icon: Zap, title: "Instant market orders", body: "Market orders fill straight away at the live price." },
+  { icon: SlidersHorizontal, title: "Limit, SL and SL-M", body: "Set your price or a trigger and the order waits for it." },
+  { icon: Layers, title: "Option chain", body: "Strikes, premiums and expiries on one screen." },
+  { icon: ChartLine, title: "Charts", body: "Live candles for every instrument you trade." },
+  { icon: BellRing, title: "Price alerts", body: "Get notified when a price crosses your level." },
+  { icon: BookOpenText, title: "Ledger and reports", body: "Every trade, charge and payment, ready to download." },
+];
+
+const STEPS = [
+  { title: "Register", body: "Create your account in a couple of minutes." },
+  { title: "Add money", body: "Top up your wallet from the app or the website." },
+  { title: "Place your first trade", body: "Pick from your watchlist and buy or sell at live prices." },
+];
 
 export default function BrandSite({
   brand,
@@ -255,82 +238,107 @@ export default function BrandSite({
   logoUrl: string | null;
   className?: string;
 }) {
-  // Nothing platform-branded here to rewrite, so don't keep the page hidden
-  // (app/layout.tsx wl-pending) while the entrance animation runs.
-  useEffect(() => document.documentElement.classList.remove("wl-pending"), []);
-  const { go, busy } = useTradeNow();
+  const quotes = useLiveQuotes(BOARD.map((b) => b.token));
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div
-        className={`bs-root relative flex min-h-[100svh] flex-col overflow-hidden bg-[var(--bs-ink)] text-[var(--bs-cream)] ${className}`}
-      >
-        <motion.div className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1.6 }}>
-          <StreakField />
-        </motion.div>
-        {/* Keeps the headline readable over the streaks. */}
-        <div className="bs-veil pointer-events-none absolute inset-0" />
+    <Shell brand={brand} logoUrl={logoUrl} className={className}>
+      <Hero quotes={quotes} />
 
-        <header className="relative z-10 mx-auto flex h-20 w-full max-w-7xl items-center justify-between px-5 sm:px-8">
-          <Brand brand={brand} logoUrl={logoUrl} />
-          <nav className="flex items-center gap-2">
-            <Link href="/login" className={`rounded-lg px-4 py-2 text-sm font-semibold text-[var(--bs-cream)] hover:bg-white/10 ${focus}`}>
-              Log in
-            </Link>
+      <main>
+        <section className="border-t border-white/10">
+          <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-24 sm:px-8 md:grid-cols-[1fr_1.1fr]">
+            <div>
+              <H2>Live prices, tick by tick.</H2>
+              <p className="mt-5 max-w-[46ch] text-lg leading-relaxed text-[var(--bs-muted)]">
+                Indices and stocks update as the exchanges trade. The same feed drives your watchlist, charts, positions and
+                orders.
+              </p>
+              <MoreLink href="/markets">See all markets</MoreLink>
+            </div>
+            <LiveBoard quotes={quotes} />
+          </div>
+        </section>
+
+        <section className="border-t border-white/10">
+          <div className="mx-auto max-w-7xl px-5 py-24 sm:px-8">
+            <H2>One account, every market.</H2>
+            <div className="mt-12 grid gap-10 md:grid-cols-3">
+              {SEGMENTS.map((s) => (
+                <div key={s.title} className="border-t-2 border-[var(--bs-marigold)] pt-6">
+                  <h3 className="text-2xl font-semibold text-white">{s.title}</h3>
+                  <p className="mt-1 text-sm text-[var(--bs-muted)]">{s.where}</p>
+                  <p className="mt-4 leading-relaxed">{s.body}</p>
+                  <p className="bs-cond mt-4 text-lg font-semibold text-[var(--bs-marigold)]">{s.eg}</p>
+                </div>
+              ))}
+            </div>
+            <MoreLink href="/markets">Markets and trading hours</MoreLink>
+          </div>
+        </section>
+
+        <section className="bg-[var(--bs-panel)]">
+          <div className="mx-auto max-w-7xl px-5 py-24 sm:px-8">
+            <H2>Everything you need in one terminal.</H2>
+            <div className="mt-12 grid gap-x-10 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+              {FEATURES.map((f) => (
+                <div key={f.title} className="flex gap-4">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[rgb(245_165_36/0.15)] text-[var(--bs-marigold)]">
+                    <f.icon className="size-5" aria-hidden />
+                  </span>
+                  <div>
+                    <h3 className="text-lg font-semibold text-white">{f.title}</h3>
+                    <p className="mt-1.5 leading-relaxed text-[var(--bs-muted)]">{f.body}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <MoreLink href="/platform">Explore the platform</MoreLink>
+          </div>
+        </section>
+
+        {/* The one light section: the steps are the page's turning point. */}
+        <section className="bg-[var(--bs-cream)] text-[var(--bs-ink)]">
+          <div className="mx-auto max-w-7xl px-5 py-24 sm:px-8">
+            <h2 className="text-[clamp(2rem,4.5vw,3.2rem)] font-medium leading-[1.05] tracking-[-0.03em]">Start in three steps.</h2>
+            <ol className="mt-12 grid gap-10 md:grid-cols-3">
+              {STEPS.map((s, i) => (
+                <li key={s.title}>
+                  <span className="bs-cond text-6xl font-extrabold leading-none text-[#b8740c]">{i + 1}</span>
+                  <h3 className="mt-4 text-xl font-semibold">{s.title}</h3>
+                  <p className="mt-2 leading-relaxed text-[#4b587c]">{s.body}</p>
+                </li>
+              ))}
+            </ol>
             <Link
               href="/register"
-              className={`rounded-lg bg-[var(--bs-cream)] px-4 py-2 text-sm font-semibold text-[var(--bs-ink)] hover:bg-white ${focus}`}
+              className={`mt-12 inline-block rounded-xl bg-[var(--bs-ink)] px-7 py-3.5 font-semibold text-[var(--bs-cream)] hover:brightness-125 ${focus}`}
             >
-              Register
+              Register now
             </Link>
-          </nav>
-        </header>
+          </div>
+        </section>
 
-        <motion.main
-          className="relative z-10 flex flex-1 flex-col items-center justify-center px-5 text-center"
-          initial="hidden"
-          animate="show"
-          variants={{ show: { transition: { staggerChildren: 0.12, delayChildren: 0.2 } } }}
-        >
-          <h1 className="text-[clamp(3rem,9vw,7rem)] font-medium text-[var(--bs-cream)] leading-[0.95] tracking-[-0.04em]">
-            {["Trade every", "Indian market."].map((line) => (
-              <motion.span
-                key={line}
-                className="block"
-                variants={{ hidden: { opacity: 0, y: 30 }, show: { opacity: 1, y: 0, transition: { duration: 0.8, ease: EASE } } }}
-              >
-                {line}
-              </motion.span>
-            ))}
-          </h1>
-          <motion.div
-            className="mt-10 flex flex-col items-center gap-3"
-            variants={{ hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.7, ease: EASE } } }}
-          >
-            <button
-              type="button"
-              onClick={go}
-              disabled={busy}
-              className={`rounded-xl bg-[var(--bs-marigold)] px-10 py-4 text-lg font-bold text-[var(--bs-ink)] shadow-[0_12px_40px_-10px_rgba(245,165,36,0.6)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-70 ${focus}`}
-            >
-              {busy ? "Opening demo…" : "Trade now"}
-            </button>
-            <p className="text-sm text-[var(--bs-muted)]">Opens a demo with ₹50,00,000 virtual money. No KYC, no deposit.</p>
-          </motion.div>
-        </motion.main>
+        <section>
+          <div className="mx-auto max-w-7xl px-5 py-24 sm:px-8">
+            <Stats />
+          </div>
+        </section>
 
-        <motion.footer
-          className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-6 px-5 pb-7 sm:px-8 md:flex-row md:items-end md:justify-between"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.8, delay: 0.9 }}
-        >
-          <p className="max-w-[44ch] text-sm leading-relaxed text-[var(--bs-muted)]">
-            Live NSE, BSE and MCX prices. Stocks, F&amp;O and commodities on one account. Trading carries a risk of loss.
-          </p>
-          <IndexStrip />
-        </motion.footer>
-      </div>
-    </MotionConfig>
+        <section className="border-t border-white/10">
+          <div className="mx-auto grid max-w-7xl gap-12 px-5 py-24 sm:px-8 lg:grid-cols-[1fr_1.6fr]">
+            <div>
+              <H2>Questions, answered.</H2>
+              <p className="mt-5 text-[var(--bs-muted)]">Can&apos;t find what you need?</p>
+              <MoreLink href="/contact">Contact us</MoreLink>
+            </div>
+            <Faq />
+          </div>
+        </section>
+
+        <CtaBand />
+      </main>
+
+      <SiteFooter />
+    </Shell>
   );
 }

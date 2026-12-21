@@ -2,6 +2,8 @@ import { cache } from "react";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
 import type { Branding } from "./branding-context";
+import { API_URL } from "./constants";
+import { OWN_SITE_HOSTS } from "./own-site";
 import { whiteLabelFix } from "./white-label-text";
 
 /**
@@ -43,6 +45,14 @@ export const getHostBrand = cache(async (): Promise<HostBrand | null> => {
   const name = d?.brand_name?.trim();
   return d && name ? { ...d, brand_name: name, host: host.replace(/^www\./, "") } : null;
 });
+
+/** Brand name + absolute logo URL when this request is on a custom domain
+ *  that has its own website (lib/own-site.ts); null everywhere else. */
+export async function getOwnSite(): Promise<{ brand: string; logoUrl: string | null } | null> {
+  const b = await getHostBrand();
+  if (!b || !OWN_SITE_HOSTS.has(b.host)) return null;
+  return { brand: b.brand_name, logoUrl: b.logo_url ? `${API_URL}${b.logo_url}` : null };
+}
 
 /** For the page <head> only — what WhatsApp / Telegram link previews read:
  *  the custom domain's brand, else (platform host) the admin a shared link

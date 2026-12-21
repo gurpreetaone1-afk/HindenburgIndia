@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { API_URL } from "@/lib/constants";
+import { OWN_SITE_HOSTS, isOwnSitePage } from "@/lib/own-site";
 
 // Login-only white-label sites (admin's "Signup & demo on your site" = OFF):
 // send "/", /register and /demo straight to /login on the server, so the
@@ -38,6 +39,14 @@ export async function middleware(req: NextRequest) {
     if (ref) h.set("x-brand-ref", ref);
     return NextResponse.next({ request: { headers: h } });
   }
+  // Domains with their own website: /markets, /platform, /about, /contact
+  // are its pages (app/site/[slug]), not the platform's.
+  const page = req.nextUrl.pathname.slice(1);
+  if (OWN_SITE_HOSTS.has(host.replace(/^www\./, "")) && isOwnSitePage(page)) {
+    const url = req.nextUrl.clone();
+    url.pathname = `/site/${page}`;
+    return NextResponse.rewrite(url);
+  }
   if (!SIGNUP_PATHS.test(req.nextUrl.pathname) || (await isSignupOn(host))) return NextResponse.next();
   const url = req.nextUrl.clone();
   url.pathname = "/login";
@@ -45,5 +54,15 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/register/:path*", "/demo/:path*", "/login/:path*", "/download/:path*"],
+  matcher: [
+    "/",
+    "/register/:path*",
+    "/demo/:path*",
+    "/login/:path*",
+    "/download/:path*",
+    "/markets",
+    "/platform",
+    "/about",
+    "/contact",
+  ],
 };
