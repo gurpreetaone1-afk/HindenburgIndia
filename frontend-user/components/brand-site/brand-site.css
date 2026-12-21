@@ -1,0 +1,47 @@
+/* One-screen site for an admin's custom domain (BrandSite.tsx). */
+
+.bs-root {
+  --bs-ink: #121c38;
+  --bs-marigold: #f5a524;
+  --bs-cream: #f3ead2;
+  --bs-muted: #a4adc8;
+  font-family: var(--font-bs), system-ui, sans-serif;
+}
+
+.bs-cond {
+  font-stretch: 75%;
+}
+
+/* Darkens the middle and the bottom so the headline and the index strip
+   stay readable over the streak animation. */
+.bs-veil {
+  background:
+    radial-gradient(55% 45% at 50% 50%, rgb(18 28 56 / 0.82), rgb(18 28 56 / 0.35) 70%, transparent 100%),
+    linear-gradient(to top, rgb(18 28 56 / 0.95), rgb(18 28 56 / 0.7) 16%, transparent 38%);
+}
+
+/* Odometer: each digit is a 0-9 reel that rolls to the new value. */
+.bs-odo {
+  display: inline-flex;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.bs-odo-slot {
+  display: inline-block;
+  height: 1em;
+  overflow: hidden;
+}
+.bs-odo-reel {
+  display: flex;
+  flex-direction: column;
+  transition: transform 450ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.bs-odo-reel > span {
+  height: 1em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bs-odo-reel {
+    transition: none;
+  }
+}
