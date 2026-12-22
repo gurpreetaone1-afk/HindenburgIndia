@@ -69,7 +69,11 @@ def notify_url() -> str:
 
 async def _post(path: str, body: dict[str, Any], ref: str) -> dict[str, Any]:
     try:
-        async with httpx.AsyncClient(timeout=30.0) as c:
+        # IPv4 only: THPay checks an IP whitelist on order create, and the VPS
+        # would otherwise call out from its IPv6 address (api.thpay.io has
+        # AAAA records). Whitelist 187.127.140.46 only. Same as solpay_service.
+        transport = httpx.AsyncHTTPTransport(local_address="0.0.0.0")  # noqa: S104 - outbound source, not a listener
+        async with httpx.AsyncClient(timeout=30.0, transport=transport) as c:
             res = await c.post(f"{GATEWAY}{path}", json=body)
         data = res.json()
     except (httpx.HTTPError, ValueError) as exc:
