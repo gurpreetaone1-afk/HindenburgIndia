@@ -592,7 +592,7 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Requ
         if provider in ("univepay", "cashfree", "paisapay", "silkpay", "solpay")
         else None
     )
-    # Same "Online payment" option in the app: ₹3,000 and up goes to the
+    # Same "Online payment" option in the app: ₹4,000 and up goes to the
     # admin's THPay merchant when one is wired (sharemarket, 2026-12-16);
     # smaller deposits stay on Univepay.
     th_creds = thpay_service.creds_of(admin) if admin is not None and provider == "univepay" else None

@@ -1,7 +1,7 @@
 """THPay — per-admin online UPI deposits of ``ROUTE_FROM`` and up (deposit-only).
 
 Wired for admins carrying ``thpay_mch_id`` + ``thpay_key`` on their User doc
-(first: ADM94904072, sharemarket, 2026-12-16): deposits of ₹3,000 and up go
+(first: ADM94904072, sharemarket, 2026-12-16): deposits of ₹4,000 and up go
 here, smaller ones stay on Univepay (user/wallet.py) - the app sees one
 "Online payment" option. Doc: apifox shared-3707cf68 (password from the
 merchant).
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 GATEWAY = "https://api.thpay.io"
 PRODUCT_ID = "3021"  # "Comprehensive collection" channel (3020 = payouts)
 KEY_PREFIX = "thpay"  # DepositRequest.idempotency_key = "thpay:<mchOrderNo>"
-ROUTE_FROM = Decimal("3000")  # this and above -> THPay, below -> Univepay
+ROUTE_FROM = Decimal("4000")  # this and above -> THPay, below -> Univepay
 MIN_AMOUNT = Decimal("100")
 MAX_AMOUNT = Decimal("100000")
 
