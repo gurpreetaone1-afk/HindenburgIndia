@@ -23,6 +23,13 @@ def test_sign_matches_the_java_sample():
     assert th.sign({**f, "sign": "X"}, "ABC123") == th.sign(f, "ABC123")
 
 
+def test_routes_only_inside_thpay_band():
+    # ₹4,000 .. THPay's ₹20,000 per-order cap -> THPay; smaller and bigger -> Univepay.
+    assert [th.routes(Decimal(a)) for a in (3999, 4000, 20000, 20001, 40000)] == [
+        False, True, True, False, False,
+    ]
+
+
 def test_paid_rupees_prefers_paid_amount():
     assert th._paid_rupees({"paidAmount": 299950, "amount": 300000}) == Decimal("2999.50")
     assert th._paid_rupees({"paidAmount": 0, "realAmount": 300012, "amount": 300000}) == Decimal("3000.12")

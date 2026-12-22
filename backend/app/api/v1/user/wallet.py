@@ -592,18 +592,26 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Requ
         if provider in ("univepay", "cashfree", "paisapay", "silkpay", "solpay")
         else None
     )
-    # Same "Online payment" option in the app: ₹4,000 and up goes to the
-    # admin's THPay merchant when one is wired (sharemarket, 2026-12-16);
-    # smaller deposits stay on Univepay.
-    th_creds = thpay_service.creds_of(admin) if admin is not None and provider == "univepay" else None
-    if th_creds and amount >= thpay_service.ROUTE_FROM:
-        provider = "thpay"
     # Back to the admin's own site when it has a live custom domain.
     site = (
         admin.custom_domain
         if admin is not None and admin.custom_domain and admin.custom_domain_status == "READY"
         else "hindenburgindia.live"
     )
+    # Same "Online payment" option in the app: ₹4,000 up to THPay's own
+    # per-order cap goes to the admin's THPay merchant when one is wired
+    # (sharemarket); smaller and bigger deposits stay on Univepay. If THPay
+    # refuses the order, the same deposit goes to Univepay instead.
+    th_creds = thpay_service.creds_of(admin) if admin is not None and provider == "univepay" else None
+    th_created: dict[str, str] | None = None
+    if th_creds and thpay_service.routes(amount):
+        try:
+            th_created = await thpay_service.create_payin(
+                amount, mch_id=th_creds[0], key=th_creds[1], return_url=f"https://{site}/wallet?deposit=done"
+            )
+            provider = "thpay"
+        except thpay_service.ThPayError as exc:
+            logger.warning("thpay_fallback_to_univepay amount=%s: %s", amount, exc)
     try:
         if provider == "silkpay":
             sp_mid, sp_secret = silkpay_service.creds_of(admin) or ("", "")
@@ -635,11 +643,8 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Requ
                 mobile=getattr(user, "mobile", None) or "",
             )
             _key = f"paisapay:{created['order_id']}"
-        elif provider == "thpay":
-            th_mch, th_key = th_creds or ("", "")
-            created = await thpay_service.create_payin(
-                amount, mch_id=th_mch, key=th_key, return_url=f"https://{site}/wallet?deposit=done"
-            )
+        elif provider == "thpay" and th_created is not None:
+            created = th_created
             _key = f"thpay:{created['order_id']}"
         elif provider == "cashfree":
             created = await cashfree_service.create_payin(

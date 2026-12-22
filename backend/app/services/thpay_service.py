@@ -39,11 +39,18 @@ PRODUCT_ID = "3021"  # "Comprehensive collection" channel (3020 = payouts)
 KEY_PREFIX = "thpay"  # DepositRequest.idempotency_key = "thpay:<mchOrderNo>"
 ROUTE_FROM = Decimal("4000")  # this and above -> THPay, below -> Univepay
 MIN_AMOUNT = Decimal("100")
-MAX_AMOUNT = Decimal("100000")
+# THPay's channel 3021 refuses more per order ("No sub-products available";
+# 20,000 OK / 21,000 refused, probed 2026-12-22). Above it -> Univepay.
+MAX_AMOUNT = Decimal("20000")
 
 
 class ThPayError(Exception):
     pass
+
+
+def routes(amount: Decimal) -> bool:
+    """Does a deposit of this size go to THPay (else the admin's Univepay)?"""
+    return ROUTE_FROM <= amount <= MAX_AMOUNT
 
 
 def creds_of(admin) -> tuple[str, str] | None:

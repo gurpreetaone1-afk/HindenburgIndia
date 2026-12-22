@@ -43,7 +43,9 @@ QUERY_URL = "https://ydpay.univepay.com/API/OrderQuery"
 KEY_PREFIX = "univepay"  # DepositRequest.idempotency_key = "univepay:<Traceno>"
 _FAILED = ("status FAIL", "status FAILED", "status REFUSE")
 MIN_AMOUNT = Decimal("100")
-MAX_AMOUNT = Decimal("100000")
+# No real cap on our side (operator: "upar koi limit na rahe"); Univepay itself
+# accepted a ₹5,00,000 order on 2026-12-22. The admin's deposit rules still apply.
+MAX_AMOUNT = Decimal("10000000")
 
 
 class UnivepayError(Exception):
