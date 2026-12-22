@@ -43,11 +43,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from app.models._base import OrderType
 from app.models.order import Order, OrderStatus
-from app.services import wallet_service
+from app.models.position import Position, PositionStatus
+from app.services import matching_engine, wallet_service
 from app.utils.decimal_utils import to_decimal
 from app.utils.time_utils import now_ist, now_utc, start_of_day_ist, to_utc
 
@@ -185,6 +186,100 @@ async def expire_stale_day_orders() -> dict[str, int]:
     return {"scanned": len(rows), "expired": expired}
 
 
+# ── Session-close sweep (operator, 2026-12-22) ───────────────────────
+# Once a market's session is over, EVERY user's pending orders (AMO too) and
+# position SL/TP on it are removed: NSE/BSE/NFO/BFO at 15:40 IST, MCX at
+# 23:55 IST. While the market stays closed no new ones can be set
+# (order_validator AMO gate + positions.closed_market_error).
+# group → (segment prefixes, session open, sweep time)
+SESSION_SWEEPS: dict[str, tuple[tuple[str, ...], time, time]] = {
+    "NSE": (("NSE", "BSE", "NFO", "BFO"), time(9, 15), time(15, 40)),
+    "MCX": (("MCX",), time(9, 0), time(23, 55)),
+}
+_last_session_sweep: dict[str, date] = {}
+
+
+def session_sweep_due(open_t: time, sweep_t: time, now: datetime) -> date | None:
+    """IST date of the sweep that governs ``now`` (today's once past
+    ``sweep_t``, yesterday's before the open), None during the session. A
+    restart while the market is closed re-runs it, which is harmless."""
+    t = now.time()
+    if t >= sweep_t:
+        return now.date()
+    if t < open_t:
+        return now.date() - timedelta(days=1)
+    return None
+
+
+async def sweep_closed_session(prefixes: tuple[str, ...], sweep_t: time) -> dict[str, int]:
+    """Cancel the group's parked orders and clear its open positions' SL/TP."""
+    seg = {"$regex": "^(" + "|".join(prefixes) + ")", "$options": "i"}
+    reason = f"Market closed: pending orders are removed at {sweep_t:%H:%M} IST"
+    orders = await Order.find(
+        {
+            "status": {
+                "$in": [OrderStatus.PENDING.value, OrderStatus.OPEN.value, OrderStatus.PARTIAL.value]
+            },
+            "instrument.segment": seg,
+            # A non-AMO MARKET order is only ever PENDING while it executes.
+            "$or": [{"order_type": {"$ne": OrderType.MARKET.value}}, {"is_amo": True}],
+        }
+    ).to_list()
+    users: set[str] = set()
+    cancelled = 0
+    for o in orders:
+        try:
+            await matching_engine.cancel_order(o, reason=reason)
+            cancelled += 1
+            users.add(str(o.user_id))
+        except Exception:
+            logger.exception("session_sweep_cancel_failed", extra={"order_id": str(o.id)})
+
+    q = {
+        "status": PositionStatus.OPEN.value,
+        "instrument.segment": seg,
+        "$or": [{"stop_loss": {"$ne": None}}, {"target": {"$ne": None}}],
+    }
+    coll = Position.get_motor_collection()
+    proj = {"user_id": 1, "instrument.symbol": 1, "stop_loss": 1, "target": 1}
+    hit = await coll.find(q, proj).to_list(None)
+    if hit:
+        await coll.update_many(
+            {"_id": {"$in": [d["_id"] for d in hit]}}, {"$set": {"stop_loss": None, "target": None}}
+        )
+        for d in hit:
+            users.add(str(d["user_id"]))
+            logger.info(
+                "session_sweep_sl_tp_cleared",
+                extra={
+                    "position_id": str(d["_id"]),
+                    "symbol": (d.get("instrument") or {}).get("symbol"),
+                    "stop_loss": str(d.get("stop_loss")),
+                    "target": str(d.get("target")),
+                },
+            )
+
+    if users:
+        from app.services.admin_events import publish_admin_event
+        from app.utils.background import fire_and_forget
+
+        for uid in users:
+            for ev in ("order_update", "position_update", "wallet_update"):
+                fire_and_forget(publish_admin_event(ev, {"user_id": uid}), label="session_sweep_event")
+    return {"orders_cancelled": cancelled, "sl_tp_cleared": len(hit)}
+
+
+async def run_session_sweeps(now: datetime | None = None) -> None:
+    now = now or now_ist()
+    for group, (prefixes, open_t, sweep_t) in SESSION_SWEEPS.items():
+        due = session_sweep_due(open_t, sweep_t, now)
+        if due is None or _last_session_sweep.get(group) == due:
+            continue
+        summary = await sweep_closed_session(prefixes, sweep_t)
+        _last_session_sweep[group] = due
+        logger.info("session_close_sweep", extra={"group": group, "day": str(due), **summary})
+
+
 async def eod_order_cleanup_loop(interval_sec: float = 60.0) -> None:
     """Wake every minute; run the EOD sweep exactly ONCE per IST calendar
     day, the first tick after midnight (00:00 IST). Also runs once on boot
@@ -202,6 +297,10 @@ async def eod_order_cleanup_loop(interval_sec: float = 60.0) -> None:
                 logger.info("eod_order_cleanup_swept", extra={"day": day_key, **summary})
         except Exception:
             logger.exception("eod_order_cleanup_loop_failed")
+        try:
+            await run_session_sweeps()
+        except Exception:
+            logger.exception("session_close_sweep_failed")
         try:
             await asyncio.sleep(interval_sec)
         except asyncio.CancelledError:

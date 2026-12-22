@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from app.core.dependencies import CurrentUser
 from app.models._base import OrderAction, OrderType, ProductType
 from app.models.audit_log import AuditAction
+from app.models.holiday import TradingHoliday
 from app.models.position import Position, PositionStatus
 from app.models.trade import Trade
 from app.schemas.common import APIResponse
@@ -18,6 +19,7 @@ from app.schemas.trading import HoldingOut, PositionOut
 from app.services import audit_service, market_data_service, netting_service, order_service, position_service
 from app.services.order_validator import tp_hold_error
 from app.utils.decimal_utils import to_decimal
+from app.utils.time_utils import market_close_time_for_segment, muhurat_open_now
 
 router = APIRouter(prefix="/positions", tags=["user-positions"])
 
@@ -114,6 +116,48 @@ def _segment_market_label(segment_type: str | None) -> str:
     if seg.startswith("BSE"):
         return "BSE"
     return "NSE"
+
+
+async def closed_market_error(segment_type: str | None, exchange: Any) -> str | None:
+    """NSE/BSE/MCX only: the message to refuse SL/TP / pending-order edits
+    while that market is closed (weekend, full-day holiday, outside hours),
+    else None. Every SL/TP and pending order is removed at 15:40 / 23:55 IST
+    (eod_order_cleanup), so none may be set while closed. Forex/crypto → None."""
+    from app.utils.time_utils import now_ist  # call-time lookup (tests patch the clock)
+
+    if market_close_time_for_segment(segment_type) is None:
+        return None
+    is_open = _is_segment_market_open_now(segment_type)
+    ist = now_ist()
+    if is_open and muhurat_open_now(ist) is None:
+        is_open = await TradingHoliday.find_one(
+            {"holiday_date": ist.date(), "exchange": str(exchange), "is_full_day": True}
+        ) is None
+    if is_open:
+        return None
+    return (
+        f"{_segment_market_label(segment_type)} market is closed. Stop Loss, "
+        "Target and pending orders can be set only while the market is open."
+    )
+
+
+def _leg_changed(new: Any, old: Any) -> bool:
+    """True when ``new`` sets a NEW or DIFFERENT SL/TP leg (clearing it, or
+    re-sending the stored value as the dialogs do on every save, is not)."""
+    if new in (None, "", 0, "0"):
+        return False
+    try:
+        return old is None or to_decimal(new) != to_decimal(old)
+    except (ArithmeticError, TypeError, ValueError):
+        return True  # unparseable → treat as a new value
+
+
+async def _guard_closed_market(p: Position, new_sl: Any, new_tp: Any) -> None:
+    if not (_leg_changed(new_sl, p.stop_loss) or _leg_changed(new_tp, p.target)):
+        return
+    err = await closed_market_error(p.segment_type or p.instrument.segment, p.instrument.exchange)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
 
 
 def _parse_position_id(position_id: str) -> PydanticObjectId:
@@ -735,13 +779,7 @@ async def _guard_tp_hold(user: Any, p: Position, new_target: Any) -> None:
     running (see order_validator.tp_hold_error). Clearing a Target, or
     re-sending the one already stored (the web/APK dialogs post both legs on
     every save), is always allowed."""
-    if new_target in (None, "", 0, "0"):
-        return
-    try:
-        unchanged = p.target is not None and to_decimal(new_target) == to_decimal(p.target)
-    except (ArithmeticError, TypeError, ValueError):
-        unchanged = False  # unparseable → treat as a new value
-    if unchanged:
+    if not _leg_changed(new_target, p.target):
         return
     risk = (await netting_service.get_effective_risk(str(user.id)))["settings"]
     err = tp_hold_error(risk, p.opened_at)
@@ -809,6 +847,11 @@ async def update_sl_tp(position_id: str, payload: dict, user: CurrentUser):
         raise HTTPException(status_code=400, detail="Stop Loss is disabled for this segment.")
     if tp_val is not None and not _eff.get("tp_enabled", True):
         raise HTTPException(status_code=400, detail="Target (Take Profit) is disabled for this segment.")
+    await _guard_closed_market(
+        p,
+        payload.get("stop_loss") if sl_val is not None else None,
+        payload.get("target") if tp_val is not None else None,
+    )
     await _guard_tp_hold(user, p, payload.get("target") if tp_val is not None else None)
 
     if _ref > 0:
@@ -1837,6 +1880,11 @@ async def update_active_trade_sl_tp(trade_id: str, payload: dict, user: CurrentU
             raise HTTPException(status_code=400, detail="Stop Loss is disabled for this segment.")
         if _setting_tp and not _eff.get("tp_enabled", True):
             raise HTTPException(status_code=400, detail="Target (Take Profit) is disabled for this segment.")
+        await _guard_closed_market(
+            p,
+            payload.get("stop_loss") if _setting_sl else None,
+            payload.get("target") if _setting_tp else None,
+        )
         await _guard_tp_hold(user, p, payload.get("target") if _setting_tp else None)
 
         # Wrong-side leg check (see NOTE above). Live LTP is the reference;

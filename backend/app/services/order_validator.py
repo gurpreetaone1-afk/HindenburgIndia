@@ -1036,7 +1036,11 @@ async def validate(
     # operator flagged (CL59347510 sold KIRLOSENG on a closed Saturday). User
     # exits now respect market hours exactly like a user BUY.
     _is_force_close = is_squareoff and (placed_from or "WEB").upper() != "WEB"
-    if not is_amo and not is_24x7 and not _is_force_close:
+    # AMO still queues forex (24×5) orders only. NSE/BSE/MCX pending orders
+    # are removed at 15:40 / 23:55 IST (eod_order_cleanup), so none may be
+    # placed while those markets are closed (operator, 2026-12-22).
+    _amo_ok = is_amo and is_24x5
+    if not _amo_ok and not is_24x7 and not _is_force_close:
         ist = now_ist()
 
         # 24×5 (forex / metals / energy): closed only on weekends (Sat full-day;
@@ -1055,7 +1059,7 @@ async def validate(
                     f"Muhurat session: {_w[0]:%H:%M}–{_w[1]:%H:%M} IST only today."
                 )
             if _mu is None and is_weekend(ist.date()):
-                raise MarketClosedError("Market is closed (weekend). Place AMO instead.")
+                raise MarketClosedError("Market is closed (weekend).")
             # holiday lookup (only Indian exchanges)
             h = None if _mu else await TradingHoliday.find_one(
                 TradingHoliday.holiday_date == ist.date(),
@@ -1063,7 +1067,7 @@ async def validate(
             )
             if h is not None:
                 if h.is_full_day:
-                    raise MarketClosedError(f"Holiday: {h.description}. Place AMO instead.")
+                    raise MarketClosedError(f"Holiday: {h.description}.")
                 # Partial-day holiday with a special session window — e.g. MCX
                 # runs an EVENING-only session (17:00–23:30) on a day NSE/BSE
                 # are fully closed. We honour the admin-set open_time/close_time
@@ -1082,7 +1086,7 @@ async def validate(
                     _ot = _ct = None
                 if _ot is not None and ist.time() < _ot:
                     raise MarketClosedError(
-                        f"{h.description}: session opens at {h.open_time} IST. Place AMO instead."
+                        f"{h.description}: session opens at {h.open_time} IST."
                     )
                 if _ct is not None and ist.time() > _ct:
                     raise MarketClosedError(
@@ -1100,13 +1104,13 @@ async def validate(
                 from app.utils.time_utils import MCX_CLOSE, MCX_OPEN
 
                 if not (MCX_OPEN <= ist.time() < MCX_CLOSE):
-                    raise MarketClosedError("MCX is closed. Place AMO instead.")
+                    raise MarketClosedError("MCX is closed.")
             else:
                 # NSE / BSE equities + F&O: 09:15 – 15:30 IST
                 open_t = parse_hhmm(cfg.MARKET_OPEN_TIME)
                 close_t = parse_hhmm(cfg.MARKET_CLOSE_TIME)
                 if not (open_t <= ist.time() <= close_t):
-                    raise MarketClosedError("Market is closed. Place AMO instead.")
+                    raise MarketClosedError("Market is closed.")
 
         # ── 11a-2) Open settle-buffer (stale-first-tick protection) ──────
         # We're confirmed in-session above (not weekend/holiday, inside the
@@ -1130,7 +1134,7 @@ async def validate(
             raise MarketClosedError(
                 f"{instrument.symbol}: market just opened — opening prices are "
                 f"still settling.{_resume} This protects you from a stale "
-                f"opening tick. Place an AMO order to queue, or try again "
+                f"opening tick. Try again "
                 f"in a few seconds."
             )
 
@@ -1219,8 +1223,7 @@ async def validate(
                 raise MarketClosedError(
                     f"{instrument.symbol}: no live session — the exchange feed "
                     f"is {int(_ex_age)}s stale, so the market appears closed "
-                    f"(pre-open / holiday session). Try once prices resume, or "
-                    f"place an AMO order."
+                    f"(pre-open / holiday session). Try once prices resume."
                 )
 
     # Build snapshot for the order document

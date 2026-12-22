@@ -5,6 +5,7 @@ from __future__ import annotations
 from beanie import PydanticObjectId
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from app.api.v1.user.positions import closed_market_error
 from app.core.dependencies import CurrentUser
 from app.core.rate_limit import rate_limit
 from app.models.audit_log import AuditAction
@@ -214,6 +215,9 @@ async def modify(order_id: str, payload: ModifyOrderRequest, user: CurrentUser, 
         raise HTTPException(status_code=404, detail="Order not found")
     if o.status not in (OrderStatus.OPEN, OrderStatus.PENDING):
         raise HTTPException(status_code=400, detail="Cannot modify a non-open order")
+    closed = await closed_market_error(o.instrument.segment, o.instrument.exchange)
+    if closed:
+        raise HTTPException(status_code=400, detail=closed)
     # Snapshot BEFORE mutating so the audit can show "rate X → Y". Without
     # this a limit-price change (the most common modify) left no trace of
     # the old value, and the admin couldn't see kis rate se kis rate badla.

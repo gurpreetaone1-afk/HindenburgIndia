@@ -605,7 +605,7 @@ export function OrderPanel({ instrument, ltp, bid, ask, open, high, low, close, 
         instrument.segment as string | undefined,
         instrument.exchange as string | undefined,
       );
-      toast.error(`${label} market is closed. Try placing an AMO instead.`, {
+      toast.error(`${label} market is closed.`, {
         duration: 5000,
       });
       return;

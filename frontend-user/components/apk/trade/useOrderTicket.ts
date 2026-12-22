@@ -307,7 +307,7 @@ export function useOrderTicket(token: string | null, side: Side) {
     // Market-closed gate.
     if (!isInstrumentMarketOpen(instrument.segment, instrument.exchange)) {
       const label = marketLabel(instrument.segment, instrument.exchange);
-      toast.error(`${label} market is closed. Try placing an AMO instead.`, { duration: 5000 });
+      toast.error(`${label} market is closed.`, { duration: 5000 });
       return false;
     }
 
