@@ -6,8 +6,9 @@ Returns (ok, applied_settings_snapshot) on success or raises OrderRejectedError.
 from __future__ import annotations
 
 import asyncio
+import math
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -36,6 +37,7 @@ from app.utils.time_utils import (
     is_within_open_grace,
     market_open_time_for_segment,
     now_ist,
+    now_utc,
     parse_hhmm,
     to_ist,
 )
@@ -125,6 +127,36 @@ def bracket_direction_error(
         if not is_long and tp_f >= ref:
             return f"Target ₹{tp_f:g} must be BELOW current price ₹{ref:.2f} for a SELL position."
     return None
+
+
+def tp_hold_error(risk: dict[str, Any], opened_at: datetime | None) -> str | None:
+    """Return a user-facing message when a Target can't be set yet, else None.
+
+    A Target fires as a system close (risk enforcer, is_squareoff), which skips
+    the Risk Management "Profit trade hold minimum". So a user could set a TP
+    right after entry and get out in profit before the hold ends. While the
+    hold is running a Target can't be set; ``opened_at=None`` means a new
+    position (held 0 s). Shared by order placement and both SL/TP endpoints.
+    """
+    floor = int(_money_to_float(risk.get("profitTradeHoldMinSeconds")))
+    if floor <= 0:
+        return None
+    held = 0.0
+    if opened_at is not None:
+        o = opened_at if opened_at.tzinfo else opened_at.replace(tzinfo=UTC)
+        held = (now_utc() - o).total_seconds()
+    if held >= floor:
+        return None
+    left = math.ceil(floor - held)
+
+    def _dur(sec: int) -> str:
+        m, s_ = divmod(sec, 60)
+        return f"{m} min {s_} s" if m and s_ else f"{m} min" if m else f"{s_} s"
+
+    return (
+        f"Holding time is running. You can set a Target after the {_dur(floor)} "
+        f"hold ends ({_dur(left)} left)."
+    )
 
 
 async def validate(
@@ -606,6 +638,25 @@ async def validate(
             "Target (Take Profit) is disabled for this segment.",
             code="TP_DISABLED",
         )
+
+    # ── Target vs holding time ────────────────────────────────────────
+    # No Target until the profit hold has passed (see tp_hold_error). The
+    # position keeps its opened_at only when this order leaves it on the same
+    # side (add / partial close); a new or flipped position has held 0 s.
+    if (
+        bracket_tp is not None
+        and bracket_tp > 0
+        and not is_squareoff
+        and str(placed_from or "").upper() != "ADMIN"
+    ):
+        _opened = (
+            open_position.opened_at
+            if open_position is not None and signed_held * projected_net > 0
+            else None
+        )
+        _tp_err = tp_hold_error(risk, _opened)
+        if _tp_err:
+            raise OrderRejectedError(_tp_err, code="TP_HOLD_TIME")
 
     # SL / TP directional check — simple, always-on guard.
     # BUY:  SL must be below entry, TP must be above entry.

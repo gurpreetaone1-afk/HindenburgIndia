@@ -16,6 +16,7 @@ from app.models.trade import Trade
 from app.schemas.common import APIResponse
 from app.schemas.trading import HoldingOut, PositionOut
 from app.services import audit_service, market_data_service, netting_service, order_service, position_service
+from app.services.order_validator import tp_hold_error
 from app.utils.decimal_utils import to_decimal
 
 router = APIRouter(prefix="/positions", tags=["user-positions"])
@@ -729,6 +730,25 @@ async def squareoff(
     return APIResponse(data={"order_id": str(o.id), "status": o.status.value, "closed_lots": close_lots})
 
 
+async def _guard_tp_hold(user: Any, p: Position, new_target: Any) -> None:
+    """400 when a NEW or CHANGED Target is set while the profit hold is still
+    running (see order_validator.tp_hold_error). Clearing a Target, or
+    re-sending the one already stored (the web/APK dialogs post both legs on
+    every save), is always allowed."""
+    if new_target in (None, "", 0, "0"):
+        return
+    try:
+        unchanged = p.target is not None and to_decimal(new_target) == to_decimal(p.target)
+    except (ArithmeticError, TypeError, ValueError):
+        unchanged = False  # unparseable → treat as a new value
+    if unchanged:
+        return
+    risk = (await netting_service.get_effective_risk(str(user.id)))["settings"]
+    err = tp_hold_error(risk, p.opened_at)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+
+
 @router.put("/{position_id}/sl-tp", response_model=APIResponse[dict])
 async def update_sl_tp(position_id: str, payload: dict, user: CurrentUser):
     """Edit the stop-loss and target on an open position. Pass null/0 to clear."""
@@ -789,6 +809,7 @@ async def update_sl_tp(position_id: str, payload: dict, user: CurrentUser):
         raise HTTPException(status_code=400, detail="Stop Loss is disabled for this segment.")
     if tp_val is not None and not _eff.get("tp_enabled", True):
         raise HTTPException(status_code=400, detail="Target (Take Profit) is disabled for this segment.")
+    await _guard_tp_hold(user, p, payload.get("target") if tp_val is not None else None)
 
     if _ref > 0:
         # 1. Directional check — shared with order placement and the
@@ -1816,6 +1837,7 @@ async def update_active_trade_sl_tp(trade_id: str, payload: dict, user: CurrentU
             raise HTTPException(status_code=400, detail="Stop Loss is disabled for this segment.")
         if _setting_tp and not _eff.get("tp_enabled", True):
             raise HTTPException(status_code=400, detail="Target (Take Profit) is disabled for this segment.")
+        await _guard_tp_hold(user, p, payload.get("target") if _setting_tp else None)
 
         # Wrong-side leg check (see NOTE above). Live LTP is the reference;
         # falls back to the entry price, and fails OPEN when neither is known.
