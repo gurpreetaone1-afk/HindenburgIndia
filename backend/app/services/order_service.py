@@ -30,6 +30,7 @@ from app.models.order import (
     Order,
     OrderStatus,
 )
+from app.models.position import Position, PositionStatus
 from app.models.user import User
 from app.services import (
     instrument_service,
@@ -66,6 +67,27 @@ def resolve_lots_quantity(
         q = round(user_quantity, 6)
         return q / lot_size, q
     return lots, round(lots * lot_size, 6)
+
+def netting_product_type(product_type: ProductType, action: OrderAction, other: Any) -> ProductType:
+    """Product type an order books under, given ``other``: the user's open
+    position on this script under a DIFFERENT product type (None when the
+    order's own product type already has one, or there is none).
+
+    An order that runs AGAINST that position takes its product type, so it
+    closes / reduces it instead of opening a second, hedged position. The EOD
+    rollover flips a carried MIS position to NRML, but the ticket still sends
+    MIS the next day: CL55757464 sold SILVERM MIS on 21-Dec (rolled to NRML),
+    bought MIS on 22-Dec and got a separate BUY next to the open SELL.
+    A same-side order keeps its own product type.
+    """
+    if other is None:
+        return product_type
+    qty = to_decimal(other.quantity or 0)
+    if qty == 0:
+        return product_type
+    against = (qty > 0) == (action == OrderAction.SELL)
+    return ProductType(other.product_type) if against else product_type
+
 
 def limit_wait_up_for(price, ltp) -> bool:
     """Side a LIMIT (price-touch order) waits on: True = limit at/above the
@@ -110,6 +132,22 @@ async def place_order(
     action = OrderAction(payload["action"])
     order_type = OrderType(payload["order_type"])
     product_type = ProductType(payload["product_type"])
+    # One script, one position: see netting_product_type. Keys match the
+    # validator's / matching engine's open-position lookup.
+    _base = (
+        Position.user_id == user.id,
+        Position.instrument.token == instrument.token,
+        Position.status == PositionStatus.OPEN,
+    )
+    if await Position.find_one(*_base, Position.product_type == product_type) is None:
+        _other = await Position.find_one(*_base)
+        _netted = netting_product_type(product_type, action, _other)
+        if _netted != product_type:
+            logger.info(
+                "order_product_netted user=%s token=%s %s %s -> %s",
+                user.id, instrument.token, action.value, product_type.value, _netted.value,
+            )
+            product_type = _netted
     validity = Validity(payload.get("validity") or "DAY")
     lots = float(payload.get("lots") or 1)  # fractional for crypto/forex
     # For Infoway-quoted instruments (forex / metals / energy / indices /
