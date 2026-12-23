@@ -28,6 +28,10 @@ def test_routes_only_inside_thpay_band():
     assert [th.routes(Decimal(a)) for a in (3999, 4000, 20000, 20001, 40000)] == [
         False, True, True, False, False,
     ]
+    # Per-admin start (ShareBzaar: ₹10,000 and up, rest on SOLPay).
+    assert [th.routes(Decimal(a), 10000) for a in (9999, 10000, 20000, 20001)] == [
+        False, True, True, False,
+    ]
 
 
 def test_paid_rupees_prefers_paid_amount():

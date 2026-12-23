@@ -1,10 +1,11 @@
 """THPay — per-admin online UPI deposits of ``ROUTE_FROM`` and up (deposit-only).
 
-Wired for admins carrying ``thpay_mch_id`` + ``thpay_key`` on their User doc
-(first: ADM94904072, sharemarket, 2026-12-16): deposits of ₹4,000 and up go
-here, smaller ones stay on Univepay (user/wallet.py) - the app sees one
-"Online payment" option. Doc: apifox shared-3707cf68 (password from the
-merchant).
+Wired for admins carrying ``thpay_mch_id`` + ``thpay_key`` on their User doc:
+deposits from the admin's ``thpay_route_from`` (default ₹4,000) up to THPay's
+cap go here, the rest stays on the admin's Univepay / SOLPay (user/wallet.py)
+- the app sees one "Online payment" option. sharemarket ADM94904072 (₹4,000+,
+2026-12-16), ShareBzaar ADM20589900 (₹10,000+, 2026-12-23). Doc: apifox
+shared-3707cf68 (password from the merchant).
 
 1. POST JSON ``/v1.0/api/order/create`` (mchId, productId, mchOrderNo,
    amount in PAISE, clientIp, notifyUrl, returnUrl, sign) ->
@@ -37,10 +38,11 @@ logger = logging.getLogger(__name__)
 GATEWAY = "https://api.thpay.io"
 PRODUCT_ID = "3021"  # "Comprehensive collection" channel (3020 = payouts)
 KEY_PREFIX = "thpay"  # DepositRequest.idempotency_key = "thpay:<mchOrderNo>"
-ROUTE_FROM = Decimal("4000")  # this and above -> THPay, below -> Univepay
+ROUTE_FROM = Decimal("4000")  # default band start; admin.thpay_route_from overrides
 MIN_AMOUNT = Decimal("100")
 # THPay's channel 3021 refuses more per order ("No sub-products available";
-# 20,000 OK / 21,000 refused, probed 2026-12-22). Above it -> Univepay.
+# 20,000 OK / 21,000 refused, probed 2026-12-22). Above it -> the admin's
+# other gateway.
 MAX_AMOUNT = Decimal("20000")
 
 
@@ -48,9 +50,10 @@ class ThPayError(Exception):
     pass
 
 
-def routes(amount: Decimal) -> bool:
-    """Does a deposit of this size go to THPay (else the admin's Univepay)?"""
-    return ROUTE_FROM <= amount <= MAX_AMOUNT
+def routes(amount: Decimal, route_from: Any = None) -> bool:
+    """Does a deposit of this size go to THPay (else the admin's other gateway)?"""
+    start = Decimal(str(route_from)) if route_from else ROUTE_FROM
+    return start <= amount <= MAX_AMOUNT
 
 
 def creds_of(admin) -> tuple[str, str] | None:

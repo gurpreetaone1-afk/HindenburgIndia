@@ -292,9 +292,11 @@ class User(TimestampMixin):
     solpay_key: str | None = None
     solpay_secret: str | None = None
     # Per-admin THPay merchant (services/thpay_service.py): when both are set,
-    # this admin's Univepay deposits of ₹3,000 and up go to THPay instead.
+    # this admin's Univepay / SOLPay deposits from `thpay_route_from` (default
+    # ₹4,000) up to THPay's cap go to THPay instead.
     thpay_mch_id: str | None = None
     thpay_key: str | None = None
+    thpay_route_from: int | None = None
     # BROKER converted into its own ADMIN (and closed): its old referral links
     # (`?ref=<BRK code>`) sign new users up under that admin. Without it they
     # matched no active broker and landed in the super-admin pool.

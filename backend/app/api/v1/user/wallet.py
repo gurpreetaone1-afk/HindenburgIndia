@@ -598,20 +598,23 @@ async def create_gateway_deposit(payload: dict, user: CurrentUser, request: Requ
         if admin is not None and admin.custom_domain and admin.custom_domain_status == "READY"
         else "hindenburgindia.live"
     )
-    # Same "Online payment" option in the app: ₹4,000 up to THPay's own
-    # per-order cap goes to the admin's THPay merchant when one is wired
-    # (sharemarket); smaller and bigger deposits stay on Univepay. If THPay
-    # refuses the order, the same deposit goes to Univepay instead.
-    th_creds = thpay_service.creds_of(admin) if admin is not None and provider == "univepay" else None
+    # Same "Online payment" option in the app: from the admin's THPay band
+    # start (sharemarket ₹4,000, ShareBzaar ₹10,000) up to THPay's own
+    # per-order cap goes to the admin's THPay merchant when one is wired;
+    # smaller and bigger deposits stay on its Univepay / SOLPay. If THPay
+    # refuses the order, the same deposit goes to that gateway instead.
+    th_creds = (
+        thpay_service.creds_of(admin) if admin is not None and provider in ("univepay", "solpay") else None
+    )
     th_created: dict[str, str] | None = None
-    if th_creds and thpay_service.routes(amount):
+    if th_creds and thpay_service.routes(amount, getattr(admin, "thpay_route_from", None)):
         try:
             th_created = await thpay_service.create_payin(
                 amount, mch_id=th_creds[0], key=th_creds[1], return_url=f"https://{site}/wallet?deposit=done"
             )
             provider = "thpay"
         except thpay_service.ThPayError as exc:
-            logger.warning("thpay_fallback_to_univepay amount=%s: %s", amount, exc)
+            logger.warning("thpay_fallback_to_%s amount=%s: %s", provider, amount, exc)
     try:
         if provider == "silkpay":
             sp_mid, sp_secret = silkpay_service.creds_of(admin) or ("", "")
