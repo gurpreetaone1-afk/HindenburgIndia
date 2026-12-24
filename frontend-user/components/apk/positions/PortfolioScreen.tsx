@@ -290,6 +290,7 @@ const KpiStrip = memo(function KpiStrip({ open }: { open: any[] }) {
   const available = Number(wallet?.available_balance ?? 0);
   const used = Number(wallet?.used_margin ?? 0);
   const ledger = available + used; // web "Balance"
+  const creditLeft = Math.min(Number(wallet?.trading_credit ?? 0), Math.max(0, ledger));
   // Web header M2M: live close-side P&L summed over open positions.
   const m2m = open.reduce((s, p) => s + positionLive(p, quotes.get(tokenOf(p))).pnl, 0);
   // Web "CF Required": overnight margin over non-Infoway positions.
@@ -312,7 +313,15 @@ const KpiStrip = memo(function KpiStrip({ open }: { open: any[] }) {
         <Kpi label="M2M" value={fmt(m2m)} cls={m2m > 0 ? "text-apk-buy" : m2m < 0 ? "text-apk-sell" : undefined} />
       </div>
       <div className="h-px bg-apk-border" />
-      <Kpi label="CF REQUIRED" value={fmt(cfRequired)} cls={cfRequired > ledger ? "text-apk-sell" : undefined} />
+      <div className="flex">
+        <Kpi label="CF REQUIRED" value={fmt(cfRequired)} cls={cfRequired > ledger ? "text-apk-sell" : undefined} />
+        {creditLeft > 0 ? (
+          <>
+            <div className="w-px bg-apk-border" />
+            <Kpi label="CREDIT" value={fmt(creditLeft)} />
+          </>
+        ) : null}
+      </div>
     </div>
   );
 });

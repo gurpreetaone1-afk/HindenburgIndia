@@ -71,6 +71,11 @@ function DashboardDesktop() {
     companyBanks?.find((b: any) => b.is_default) ?? companyBanks?.[0];
 
   const wallet = summary?.wallet ?? {};
+  // Admin credit still left in the account (losses eat it first).
+  const creditLeft = Math.min(
+    Number(wallet.trading_credit ?? 0),
+    Math.max(0, Number(wallet.available_balance ?? 0) + Number(wallet.used_margin ?? 0)),
+  );
   const portfolio =
     Number(wallet.available_balance ?? 0) + Number(wallet.used_margin ?? 0);
   // Prefer the canonical pnl-summary value; fall back to the dashboard
@@ -146,7 +151,9 @@ function DashboardDesktop() {
         {/* Inline mini-stats — 2 columns (Available + Used margin).
             Holdings P/L tile removed — every trade on this platform is
             intraday / carry-forward, there's no separate delivery book. */}
-        <div className="mt-5 grid grid-cols-2 divide-x divide-white/15 text-center text-xs">
+        <div
+          className={`mt-5 grid ${creditLeft > 0 ? "grid-cols-3" : "grid-cols-2"} divide-x divide-white/15 text-center text-xs`}
+        >
           <MiniStat
             label="Available"
             value={hideBalance ? "•••" : formatINR(wallet.available_balance ?? 0)}
@@ -155,6 +162,9 @@ function DashboardDesktop() {
             label="Used margin"
             value={hideBalance ? "•••" : formatINR(wallet.used_margin ?? 0)}
           />
+          {creditLeft > 0 && (
+            <MiniStat label="Credit" value={hideBalance ? "•••" : formatINR(creditLeft)} />
+          )}
         </div>
       </section>
 
