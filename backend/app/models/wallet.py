@@ -29,9 +29,13 @@ class Wallet(TimestampMixin):
     credit_limit: Money = Field(default_factory=_zero)
     # Admin "Add Credit": already INSIDE available_balance (so it margins and
     # stops out like cash) but not withdrawable — only money above it is
-    # (wallet_service.withdrawable). Losses eat it; a DEPOSIT writes off
+    # (wallet_service.withdrawable). Losses eat it; a deposit or Add Fund writes off
     # the part already lost so the user's own money never gets locked.
     trading_credit: Money = Field(default_factory=_zero)
+    # Lost credit written off (by a deposit / Add Fund, or a Deduct Credit
+    # with no cash to take). A later admin loss REVERSAL turns it back into
+    # trading_credit so the reversed loss doesn't become withdrawable cash.
+    credit_written_off: Money = Field(default_factory=_zero)
 
     # Unrecovered settlement loss — when a stop-out force-close booked a
     # realized loss that exceeded available_balance + credit_limit, the

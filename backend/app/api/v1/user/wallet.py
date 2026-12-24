@@ -964,7 +964,7 @@ async def create_withdrawal(payload: WithdrawalCreate, user: CurrentUser):
 
     wallet = await Wallet.find_one(Wallet.user_id == user.id)
     if wallet:
-        avail = wallet_service.withdrawable(wallet)
+        avail = await wallet_service.withdrawable_now(wallet)
         req_amt = to_decimal(payload.amount)
         if avail < req_amt:
             credit = to_decimal(wallet.trading_credit)

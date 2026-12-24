@@ -939,47 +939,54 @@ async def trading_credit(
     await assert_user_in_scope(admin, user_id)
     wallet = await wallet_service.get_or_create(user_id)
 
+    credit_before = to_decimal(wallet.trading_credit)
     if amt > 0:
-        removed, cash = amt, amt
-    else:
-        removed, cash = wallet_service.credit_deduction(wallet, -amt)
-        if removed <= 0:
-            credit_now = to_decimal(wallet.trading_credit)
+        bal = to_decimal(wallet.available_balance)
+        if bal < 0:
             raise HTTPException(
                 status_code=400,
-                detail="This user has no credit to deduct" if credit_now <= 0
-                else f"Credit ₹{credit_now:,.2f} is all held as margin in open positions",
+                detail=f"Balance is negative (₹{bal:,.2f}); settle it before adding credit",
             )
-        removed, cash = -removed, -cash
+    else:
+        removed, _cash = wallet_service.credit_deduction(wallet, -amt)
+        if removed <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail="This user has no credit to deduct" if credit_before <= 0
+                else f"Credit ₹{credit_before:,.2f} is all held as margin in open positions",
+            )
     label = "Credit added" if amt > 0 else "Credit deducted"
     try:
         txn = await wallet_service.adjust(
             user_id,
-            cash,
+            amt if amt > 0 else 0,
             transaction_type=TransactionType.BONUS,
             narration=f"{label}: {note}",
             reference_type="CREDIT",
             actor_id=admin.id,
-            credit_delta=removed,
+            credit_delta=amt if amt > 0 else None,
+            credit_deduct=-amt if amt < 0 else None,
         )
     except InsufficientFundsError as e:
         raise HTTPException(status_code=409, detail=f"{e} — balance changed, try again") from None
     w = await wallet_service.get(user_id)
+    credit_delta = to_decimal(w.trading_credit) - credit_before
+    cash = to_decimal(txn.amount) if txn.transaction_type == TransactionType.BONUS else to_decimal(0)
     await log_event(
         action=AuditAction.WALLET_ADJUST,
         entity_type="Wallet",
         entity_id=str(txn.id),
         actor_id=admin.id,
         target_user_id=user_id,
-        metadata={"kind": "TRADING_CREDIT", "requested": str(amt), "credit_delta": str(removed),
+        metadata={"kind": "TRADING_CREDIT", "requested": str(amt), "credit_delta": str(credit_delta),
                   "cash_delta": str(cash), "narration": note},
     )
     return APIResponse(data={
         "trading_credit": str(w.trading_credit),
-        "credit_delta": str(removed),
+        "credit_delta": str(credit_delta),
         "cash_delta": str(cash),
         "available_balance": str(w.available_balance),
-        "withdrawable": str(wallet_service.withdrawable(w)),
+        "withdrawable": str(await wallet_service.withdrawable_now(w)),
     })
 
 

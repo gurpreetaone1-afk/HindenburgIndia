@@ -799,7 +799,7 @@ async def approve_withdrawal(
     wallet = await Wallet.find_one(Wallet.user_id == r.user_id)
     if wallet is None:
         raise HTTPException(status_code=400, detail="User wallet not found")
-    available = wallet_service.withdrawable(wallet)
+    available = await wallet_service.withdrawable_now(wallet)
     if available < amount:
         credit = to_decimal(wallet.trading_credit)
         raise HTTPException(

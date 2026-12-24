@@ -29,3 +29,9 @@ def test_credit_deduction():
     assert credit_deduction(_w(2000, 8000, credit=10000), Decimal(10000)) == (2000, 2000)  # 8K in margin
     assert credit_deduction(_w(12000, credit=10000), Decimal(50000)) == (10000, 10000)  # capped at credit
     assert credit_deduction(_w(-100, credit=1000), Decimal(1000)) == (1000, 0)
+
+
+def test_open_loss_comes_off_own_money_first():
+    assert withdrawable(_w(7000, 5000, credit=10000), Decimal(-1500)) == 500
+    assert withdrawable(_w(7000, 5000, credit=10000), Decimal(900)) == 2000     # open profit not paid early
+    assert withdrawable(_w(7000, 5000, credit=0), Decimal(-6000)) == 7000       # no credit: unchanged rule
