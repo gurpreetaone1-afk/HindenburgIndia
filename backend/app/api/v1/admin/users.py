@@ -16,7 +16,7 @@ from app.core.dependencies import (
     require_perm,
     scoped_user_filter,
 )
-from app.core.exceptions import ConflictError
+from app.core.exceptions import ConflictError, InsufficientFundsError
 from app.core.security import hash_password
 from app.models.audit_log import AuditAction
 from app.models.transaction import TransactionType
@@ -29,7 +29,7 @@ from app.schemas.admin.common import (
 from app.schemas.common import APIResponse
 from app.services import user_service, wallet_service
 from app.services.audit_service import log_event
-from app.utils.decimal_utils import to_decimal128
+from app.utils.decimal_utils import quantize_money, to_decimal, to_decimal128
 
 router = APIRouter(prefix="/users", tags=["admin-users"])
 
@@ -234,6 +234,7 @@ async def list_users(
                 "available_balance": str(w.available_balance),
                 "used_margin": str(w.used_margin),
                 "credit_limit": str(w.credit_limit),
+                "trading_credit": str(w.trading_credit),
                 "settlement_outstanding": str(w.settlement_outstanding),
             }
             if w is not None
@@ -914,6 +915,72 @@ async def update_credit_limit(
             "narration": narration,
         }
     )
+
+
+# ── Trading credit (Add / Deduct Credit) ────────────────────────────
+@router.post("/{user_id}/trading-credit", response_model=APIResponse[dict])
+async def trading_credit(
+    user_id: str,
+    payload: dict,
+    admin: CurrentAdmin,
+    _: None = Depends(require_perm("users", "write")),
+):
+    """amount > 0 adds credit, < 0 deducts it. Credit lands in the balance
+    (margin + stop-out use it) but is never withdrawable."""
+    try:
+        amt = quantize_money(to_decimal(payload.get("amount")))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid amount") from None
+    if amt == 0:
+        raise HTTPException(status_code=400, detail="Enter a non-zero amount")
+    note = (payload.get("narration") or "").strip()
+    if not note:
+        raise HTTPException(status_code=400, detail="Reason is mandatory")
+    await assert_user_in_scope(admin, user_id)
+    wallet = await wallet_service.get_or_create(user_id)
+
+    if amt > 0:
+        removed, cash = amt, amt
+    else:
+        removed, cash = wallet_service.credit_deduction(wallet, -amt)
+        if removed <= 0:
+            credit_now = to_decimal(wallet.trading_credit)
+            raise HTTPException(
+                status_code=400,
+                detail="This user has no credit to deduct" if credit_now <= 0
+                else f"Credit ₹{credit_now:,.2f} is all held as margin in open positions",
+            )
+        removed, cash = -removed, -cash
+    label = "Credit added" if amt > 0 else "Credit deducted"
+    try:
+        txn = await wallet_service.adjust(
+            user_id,
+            cash,
+            transaction_type=TransactionType.BONUS,
+            narration=f"{label}: {note}",
+            reference_type="CREDIT",
+            actor_id=admin.id,
+            credit_delta=removed,
+        )
+    except InsufficientFundsError as e:
+        raise HTTPException(status_code=409, detail=f"{e} — balance changed, try again") from None
+    w = await wallet_service.get(user_id)
+    await log_event(
+        action=AuditAction.WALLET_ADJUST,
+        entity_type="Wallet",
+        entity_id=str(txn.id),
+        actor_id=admin.id,
+        target_user_id=user_id,
+        metadata={"kind": "TRADING_CREDIT", "requested": str(amt), "credit_delta": str(removed),
+                  "cash_delta": str(cash), "narration": note},
+    )
+    return APIResponse(data={
+        "trading_credit": str(w.trading_credit),
+        "credit_delta": str(removed),
+        "cash_delta": str(cash),
+        "available_balance": str(w.available_balance),
+        "withdrawable": str(wallet_service.withdrawable(w)),
+    })
 
 
 # ── Kill Switch ─────────────────────────────────────────────────────

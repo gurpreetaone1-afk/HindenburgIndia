@@ -964,12 +964,14 @@ async def create_withdrawal(payload: WithdrawalCreate, user: CurrentUser):
 
     wallet = await Wallet.find_one(Wallet.user_id == user.id)
     if wallet:
-        avail = to_decimal(wallet.available_balance)
+        avail = wallet_service.withdrawable(wallet)
         req_amt = to_decimal(payload.amount)
         if avail < req_amt:
+            credit = to_decimal(wallet.trading_credit)
             raise HTTPException(
                 status_code=400,
-                detail=f"Insufficient balance: available ₹{avail:,.2f}, requested ₹{req_amt:,.2f}",
+                detail=f"Insufficient balance: available ₹{avail:,.2f}, requested ₹{req_amt:,.2f}"
+                + (f" (credit ₹{credit:,.2f} can't be withdrawn)" if credit > 0 else ""),
             )
 
     b = payload.bank or {}

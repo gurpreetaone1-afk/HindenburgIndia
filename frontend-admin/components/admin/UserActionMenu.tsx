@@ -40,6 +40,8 @@ type ActionKind =
   | null
   | "addFund"
   | "deductFund"
+  | "addCredit"
+  | "deductCredit"
   | "ban"
   | "kill"
   | "delete"
@@ -101,6 +103,39 @@ export function UserActionMenu({ user, onChange }: Props) {
       });
       toast.success(
         kind === "addFund" ? `Credited ₹${num} to ${user.user_code}` : `Debited ₹${num} from ${user.user_code}`
+      );
+      refresh();
+      close();
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error?.message || e.message || "Failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runCredit(kind: "addCredit" | "deductCredit") {
+    const num = Number(amount);
+    if (!num || num <= 0) {
+      toast.error("Enter a positive amount");
+      return;
+    }
+    if (!note.trim()) {
+      toast.error("Reason is mandatory");
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await UsersAPI.tradingCredit(user.id, {
+        amount: kind === "addCredit" ? num : -num,
+        narration: note.trim(),
+      });
+      const moved = Math.abs(Number(r?.credit_delta ?? 0));
+      toast.success(
+        kind === "addCredit"
+          ? `Added ₹${num} credit to ${user.user_code}`
+          : moved < num
+            ? `Deducted ₹${moved} credit; the rest is in open-position margin`
+            : `Deducted ₹${moved} credit from ${user.user_code}`,
       );
       refresh();
       close();
@@ -257,6 +292,16 @@ export function UserActionMenu({ user, onChange }: Props) {
               label="Deduct Fund"
               onClick={() => pick(() => setAction("deductFund"))}
             />
+            <MenuButton
+              icon={<PlusCircle className="size-4" />}
+              label="Add Credit"
+              onClick={() => pick(() => setAction("addCredit"))}
+            />
+            <MenuButton
+              icon={<MinusCircle className="size-4" />}
+              label="Deduct Credit"
+              onClick={() => pick(() => setAction("deductCredit"))}
+            />
             <MenuSeparator />
 
             {/* Transfer User — opens the role-aware destination picker.
@@ -336,6 +381,33 @@ export function UserActionMenu({ user, onChange }: Props) {
         busy={busy}
         onCancel={close}
         onSubmit={() => runWalletAdjust("deductFund")}
+      />
+      <AmountDialog
+        open={action === "addCredit"}
+        title={`Add credit — ${user.user_code}`}
+        description={`Credit can be traded (margin + stop-out) but not withdrawn. Only profit above it is withdrawable. Current credit ₹${Number(user.wallet?.trading_credit ?? 0).toLocaleString("en-IN")}.`}
+        actionLabel="Add credit"
+        amount={amount}
+        setAmount={setAmount}
+        note={note}
+        setNote={setNote}
+        busy={busy}
+        onCancel={close}
+        onSubmit={() => runCredit("addCredit")}
+      />
+      <AmountDialog
+        open={action === "deductCredit"}
+        title={`Deduct credit — ${user.user_code}`}
+        description={`Current credit ₹${Number(user.wallet?.trading_credit ?? 0).toLocaleString("en-IN")}. Credit lost in trading is removed without a debit; credit held as margin in open positions can't be deducted.`}
+        actionLabel="Deduct credit"
+        actionVariant="destructive"
+        amount={amount}
+        setAmount={setAmount}
+        note={note}
+        setNote={setNote}
+        busy={busy}
+        onCancel={close}
+        onSubmit={() => runCredit("deductCredit")}
       />
       {/* Ban / Unblock */}
       <Dialog open={action === "ban"} onOpenChange={(v) => !v && close()}>

@@ -250,6 +250,8 @@ export const UsersAPI = {
     unwrap<any>(api.post(`/admin/users/${id}/reset-password`, { new_password })),
   walletAdjust: (id: string, body: { amount: number; narration: string; transaction_type?: string }) =>
     unwrap<any>(api.post(`/admin/users/${id}/wallet-adjust`, body)),
+  tradingCredit: (id: string, body: { amount: number; narration: string }) =>
+    unwrap<any>(api.post(`/admin/users/${id}/trading-credit`, body)),
   creditLimit: (id: string, body: { delta: number; narration: string }) =>
     api.patch(`/admin/users/${id}/credit-limit`, body).then((r) => r.data?.data ?? r.data),
   killSwitch: (id: string, reason?: string) =>

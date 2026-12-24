@@ -27,6 +27,11 @@ class Wallet(TimestampMixin):
     realized_pnl: Money = Field(default_factory=_zero)
     unrealized_pnl: Money = Field(default_factory=_zero)
     credit_limit: Money = Field(default_factory=_zero)
+    # Admin "Add Credit": already INSIDE available_balance (so it margins and
+    # stops out like cash) but not withdrawable — only money above it is
+    # (wallet_service.withdrawable). Losses eat it; a DEPOSIT writes off
+    # the part already lost so the user's own money never gets locked.
+    trading_credit: Money = Field(default_factory=_zero)
 
     # Unrecovered settlement loss — when a stop-out force-close booked a
     # realized loss that exceeded available_balance + credit_limit, the

@@ -262,6 +262,8 @@ export default function UserDetailPage() {
               <Stat label="Available" value={formatINR(u.wallet?.available_balance)} />
               <Stat label="Used margin" value={formatINR(u.wallet?.used_margin)} />
               <Stat label="Credit limit" value={formatINR(u.wallet?.credit_limit)} />
+              <Stat label="Credit (not withdrawable)" value={formatINR(u.wallet?.trading_credit)} />
+              <Stat label="Withdrawable" value={formatINR(u.wallet?.withdrawable)} />
               <Stat label="Realized P&L" value={formatINR(u.wallet?.realized_pnl)} />
               <Stat label="Deposits" value={formatINR(u.wallet?.total_deposits)} />
               <Stat label="Withdrawals" value={formatINR(u.wallet?.total_withdrawals)} />

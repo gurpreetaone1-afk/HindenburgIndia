@@ -151,6 +151,27 @@ def _phantom_with(w: Wallet, booked: Decimal) -> Decimal128 | None:
     return to_decimal128(add(to_decimal(getattr(w, "phantom_settlement", None) or 0), add_ph))
 
 
+def withdrawable(w: Wallet) -> Decimal:
+    """Free cash the user may withdraw: only money above the admin credit.
+    The credit sits inside available_balance + used_margin, so whatever
+    exceeds it there is the user's own (profit / deposits)."""
+    avail = to_decimal(w.available_balance)
+    own = sub(add(avail, w.used_margin), to_decimal(w.trading_credit or 0))
+    return max(ZERO, min(avail, own))
+
+
+def credit_deduction(w: Wallet, amount: Decimal) -> tuple[Decimal, Decimal]:
+    """(credit_removed, cash_debit) for an admin "Deduct Credit" of `amount`.
+    Credit already lost to trading losses goes without a debit; the rest is
+    debited from free cash. Credit locked in open-position margin stays."""
+    credit = to_decimal(w.trading_credit or 0)
+    avail = to_decimal(w.available_balance)
+    x = min(amount, credit)
+    lost = max(ZERO, sub(credit, add(avail, w.used_margin)))
+    debit = max(ZERO, min(avail, x - lost))
+    return min(x, lost) + debit, debit
+
+
 async def adjust(
     user_id: str | PydanticObjectId,
     amount: Decimal | float | int | str,
@@ -160,6 +181,7 @@ async def adjust(
     reference_type: str | None = None,
     reference_id: str | None = None,
     actor_id: str | PydanticObjectId | None = None,
+    credit_delta: Decimal | None = None,
 ) -> WalletTransaction:
     """Apply a signed delta (+ credit, - debit) to available_balance.
 
@@ -232,8 +254,8 @@ async def adjust(
         # caller should have rejected the request upfront.
         if (
             transaction_type in (TransactionType.WITHDRAWAL, TransactionType.ADJUSTMENT)
-            and after < ZERO
-        ):
+            or (credit_delta and amt < ZERO)
+        ) and after < ZERO:
             raise InsufficientFundsError(
                 f"Debit of {abs(amt)} exceeds available balance {before}"
             )
@@ -264,6 +286,15 @@ async def adjust(
             _ph = _phantom_with(w, settlement_booked)
             if _ph is not None:
                 set_fields["phantom_settlement"] = _ph
+        credit = to_decimal(w.trading_credit or 0)
+        if credit_delta:
+            set_fields["trading_credit"] = to_decimal128(max(ZERO, add(credit, credit_delta)))
+        elif transaction_type == TransactionType.DEPOSIT and amt > ZERO:
+            # Credit already lost to trading is written off, so the user's
+            # own deposit stays withdrawable.
+            held = max(ZERO, add(before, w.used_margin))
+            if credit > held:
+                set_fields["trading_credit"] = to_decimal128(held)
         if transaction_type == TransactionType.DEPOSIT:
             set_fields["total_deposits"] = to_decimal128(add(w.total_deposits, amt))
         elif transaction_type == TransactionType.WITHDRAWAL:
@@ -1672,6 +1703,8 @@ async def summary(user_id: str | PydanticObjectId) -> dict[str, Any]:
         "realized_pnl": str(w.realized_pnl),
         "unrealized_pnl": str(w.unrealized_pnl),
         "credit_limit": str(w.credit_limit),
+        "trading_credit": str(w.trading_credit),
+        "withdrawable": str(withdrawable(w)),
         "settlement_outstanding": str(w.settlement_outstanding),
         "total_deposits": str(w.total_deposits),
         "total_withdrawals": str(w.total_withdrawals),

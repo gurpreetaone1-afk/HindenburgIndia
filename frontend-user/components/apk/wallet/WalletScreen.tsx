@@ -57,7 +57,7 @@ export function ApkWalletScreen() {
           <div className="flex rounded-xl bg-black/[0.18] px-1 py-3.5">
             <HeroStat label="Used" value={fmt(s.used_margin ?? 0)} />
             <div className="my-1 w-px bg-white/[0.18]" />
-            <HeroStat label="Credit" value={fmt(s.credit_limit ?? 0)} />
+            <HeroStat label="Credit" value={fmt(Number(s.credit_limit ?? 0) + Number(s.trading_credit ?? 0))} />
             <div className="my-1 w-px bg-white/[0.18]" />
             <HeroStat label="Realised P&L" value={fmt(s.realized_pnl ?? 0)} />
           </div>

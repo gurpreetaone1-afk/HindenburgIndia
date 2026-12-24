@@ -329,6 +329,11 @@ function WalletDesktop() {
               {formatINR(Math.max(0, Number(summary?.available_balance ?? 0)))}
             </div>
             <div className="text-[11px] opacity-80">Wallet · {selectedBank?.account_holder ?? "Hindenburg India"}</div>
+            {Number(summary?.trading_credit ?? 0) > 0 && (
+              <div className="text-[11px] opacity-90">
+                Withdrawable {formatINR(summary?.withdrawable ?? 0)} · credit can't be withdrawn
+              </div>
+            )}
           </div>
           <div className="hidden gap-2 sm:flex">
             <button
@@ -349,7 +354,10 @@ function WalletDesktop() {
 
         <div className="mt-5 grid grid-cols-3 divide-x divide-white/15 text-center">
           <HeroStat label="Used margin" value={formatINR(summary?.used_margin ?? 0)} />
-          <HeroStat label="Credit limit" value={formatINR(summary?.credit_limit ?? 0)} />
+          <HeroStat
+            label="Credit"
+            value={formatINR(Number(summary?.credit_limit ?? 0) + Number(summary?.trading_credit ?? 0))}
+          />
           <HeroStat label="Realized P&L" value={formatINR(summary?.realized_pnl ?? 0)} />
         </div>
       </section>

@@ -209,6 +209,8 @@ class WalletSummary(BaseModel):
     realized_pnl: str
     unrealized_pnl: str
     credit_limit: str
+    trading_credit: str = "0"
+    withdrawable: str | None = None
     settlement_outstanding: str = "0"
     total_deposits: str
     total_withdrawals: str

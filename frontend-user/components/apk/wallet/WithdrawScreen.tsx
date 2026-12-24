@@ -111,8 +111,13 @@ export function ApkWithdrawScreen() {
         <div className="flex flex-col gap-1.5 rounded-xl border border-apk-border bg-apk-elevated p-3">
           <div className="text-[11px] tracking-[0.5px] text-apk-muted">AVAILABLE TO WITHDRAW</div>
           <div className="text-[24px] font-bold text-apk-text tabular-nums">
-            {fmt(Math.max(0, Number(summary.data?.available_balance ?? 0)))}
+            {fmt(Math.max(0, Number(summary.data?.withdrawable ?? summary.data?.available_balance ?? 0)))}
           </div>
+          {Number(summary.data?.trading_credit ?? 0) > 0 ? (
+            <div className="text-[11px] text-apk-dim">
+              Credit {fmt(summary.data?.trading_credit)} can be traded but not withdrawn.
+            </div>
+          ) : null}
           <div className="text-[11px] text-apk-dim">Enter your UPI ID or bank details. Admin approves before payout.</div>
         </div>
 
