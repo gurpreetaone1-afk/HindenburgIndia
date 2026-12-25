@@ -6,9 +6,10 @@
  * Lifecycle (3 steps, runs once per page load):
  *
  *   1. INITIAL LOAD — On mount, decide which lookup to fire:
- *        - If `?ref=<user_code>` is in the URL → /branding/by-code.
- *        - Else if hostname is NOT the platform host →
- *          /branding/by-domain (custom-domain visitor).
+ *        - If hostname is NOT the platform host → /branding/by-domain
+ *          (custom-domain visitor; a ?ref= there never changes the brand).
+ *        - Else if `?ref=<user_code>` is in the URL → /branding/by-code
+ *          (admin, or a broker → its admin).
  *        - Else if a logged-in user token exists →
  *          /user/users/me/branding (returns admin's brand).
  *        - Else → no branding, render default platform UI.
@@ -316,7 +317,9 @@ export function BrandingProvider({ children, initial = null }: { children: React
         }
       }
       const host = window.location.hostname;
-      const onCustomDomain = !ref && !isPlatformHost(host);
+      // An admin's own domain always shows that admin's brand; ?ref= there
+      // (e.g. their broker's code) only attributes the signup.
+      const onCustomDomain = !isPlatformHost(host);
 
       // Repaint the last-known brand for this host IMMEDIATELY so a slow
       // /branding/by-domain round-trip never flashes the platform default
@@ -331,9 +334,9 @@ export function BrandingProvider({ children, initial = null }: { children: React
 
       let brand: Branding | null = null;
 
-      if (ref) {
-        brand = await fetchBrandingByCode(ref);
-      } else if (!isPlatformHost(host)) {
+      if (ref && !onCustomDomain) {
+        brand = (await fetchBrandingByCode(ref)) ?? (await fetchPlatformBranding());
+      } else if (onCustomDomain) {
         brand = await fetchBrandingByDomain(host);
         if (brand) {
           // Cache the successful resolve for an instant repaint next load.

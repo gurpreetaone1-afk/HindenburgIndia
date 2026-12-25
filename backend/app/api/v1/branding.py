@@ -18,6 +18,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.core.config import settings
+from app.models.user import User, UserRole, UserStatus
 from app.schemas.common import APIResponse
 from app.services import branding_service
 
@@ -43,6 +44,13 @@ async def by_code(user_code: str):
     """
     _gate()
     admin = await branding_service.find_admin_by_user_code(user_code)
+    if admin is None:
+        # A broker's referral link carries the brand of the broker's admin.
+        broker = await branding_service.find_broker_by_user_code(user_code)
+        if broker is not None and broker.assigned_admin_id:
+            owner = await User.get(broker.assigned_admin_id)
+            if owner is not None and owner.role == UserRole.ADMIN and owner.status == UserStatus.ACTIVE:
+                admin = owner
     if admin is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="No branding for this code."
