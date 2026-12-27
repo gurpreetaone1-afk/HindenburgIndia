@@ -291,6 +291,10 @@ class User(TimestampMixin):
     # set, this admin's online deposits go to SOLPay. Deposit-only.
     solpay_key: str | None = None
     solpay_secret: str | None = None
+    # Per-admin FinoGo merchant (services/finogo_service.py): when both are
+    # set, this admin's online deposits go to FinoGo. Deposit-only.
+    finogo_public_key: str | None = None
+    finogo_private_key: str | None = None
     # Per-admin THPay merchant (services/thpay_service.py): when both are set,
     # this admin's Univepay / SOLPay deposits from `thpay_route_from` (default
     # ₹4,000) up to THPay's cap go to THPay instead.

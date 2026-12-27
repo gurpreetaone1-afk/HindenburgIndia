@@ -309,6 +309,7 @@ async def list_deposits(
 
 _GATEWAYS = {
     "divinepay", "payfromupi", "okpay", "univepay", "monepay", "cashfree", "paisapay", "silkpay", "solpay", "thpay",
+    "finogo",
 }
 
 # Deposits an admin can actually approve: everything except online-gateway
