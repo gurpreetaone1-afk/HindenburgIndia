@@ -219,14 +219,9 @@ function RegisterPageInner() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-2">
-        <h2 className="text-[1.75rem] font-semibold leading-tight tracking-tight lg:text-[2rem]">
-          Open your account
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          PAN and Aadhaar, fully online — most accounts are approved the same day.
-        </p>
-      </div>
+      <h2 className="text-[1.75rem] font-semibold leading-tight tracking-tight lg:text-[2rem]">
+        Open your account
+      </h2>
 
       {refCode ? (
         <div className="flex items-center gap-2.5 rounded-lg border border-primary/30 bg-primary/5 px-3.5 py-2.5">
