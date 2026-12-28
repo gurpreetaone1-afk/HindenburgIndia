@@ -295,6 +295,9 @@ class User(TimestampMixin):
     # set, this admin's online deposits go to FinoGo. Deposit-only.
     finogo_public_key: str | None = None
     finogo_private_key: str | None = None
+    # Per-admin Dialixa CRM (services/dialixa_service.py): when set, every new
+    # client of this admin is added as a Lead in their Dialixa workspace.
+    dialixa_api_key: str | None = None
     # Per-admin THPay merchant (services/thpay_service.py): when both are set,
     # this admin's Univepay / SOLPay deposits from `thpay_route_from` (default
     # ₹4,000) up to THPay's cap go to THPay instead.

@@ -21,6 +21,8 @@ from app.models.user import (
     UserStatus,
 )
 from app.models.wallet import Wallet
+from app.services import dialixa_service
+from app.utils.background import fire_and_forget
 from app.utils.validators import is_valid_mobile_in, normalize_mobile_in
 
 
@@ -226,6 +228,11 @@ async def create_user(
             for s in ALL_SEGMENTS
         ]
     )
+
+    # Admin's Dialixa CRM (if wired) gets the new client as a Lead — after the
+    # response, so a slow CRM never delays sign-up.
+    if role == UserRole.CLIENT and not is_demo and assigned_admin_id:
+        fire_and_forget(dialixa_service.push_new_client(user), label="dialixa_lead")
 
     return user
 
