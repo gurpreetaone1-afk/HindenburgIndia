@@ -299,6 +299,8 @@ class MarketTickHub(_BaseHub):
     inbound tick out to the matching set."""
 
     name = "market_tick_hub"
+    _spread_payload: Any = None
+    _spread_frames: dict[tuple[float, str], str] = {}  # noqa: RUF012 - rebound per payload
 
     async def _do_subscribe(self, ps: Any) -> None:
         await ps.psubscribe("market:tick:*", "infoway:tick:*")
@@ -365,6 +367,14 @@ class MarketTickHub(_BaseHub):
             return default_frame
         half = pips / 2.0
         mode = str(spread_cfg.get("type") or "fixed").lower()
+        # Users of one pool share a spread, so build each (pips, mode) frame
+        # once per tick. Holding the payload itself (not its id) keeps the
+        # memo from matching a recycled object.
+        if self._spread_payload is not payload:
+            self._spread_payload, self._spread_frames = payload, {}
+        hit = self._spread_frames.get((pips, mode))
+        if hit is not None:
+            return hit
         tick = dict(payload)
         if mode == "fixed":
             tick["bid"] = round(ltp - half, 8)
@@ -378,7 +388,9 @@ class MarketTickHub(_BaseHub):
             if live_spread < pips:
                 tick["bid"] = round(ltp - half, 8)
                 tick["ask"] = round(ltp + half, 8)
-        return json.dumps({"type": "tick", "payload": [tick]}, default=str)
+        frame = json.dumps({"type": "tick", "payload": [tick]}, default=str)
+        self._spread_frames[(pips, mode)] = frame
+        return frame
 
 
 # ── User-channel hub ───────────────────────────────────────────────────

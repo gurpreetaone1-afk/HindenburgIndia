@@ -11,9 +11,9 @@ Protocol (JSON messages over a single WS):
         {"type":"pong"}
         {"type":"error","message":"..."}
 
-Auth (optional): pass ``?token=<user_jwt>`` to enable per-user spread
-overrides set by the admin on that user's account. Anonymous connections
-still receive the global admin segment-level spread.
+Auth (optional): pass ``?token=<user_jwt>`` to get bid/ask with the spread
+of the user's own pool (user → sub-admin → broker → super-admin). Anonymous
+connections still receive the global admin segment-level spread.
 """
 
 from __future__ import annotations
@@ -54,55 +54,56 @@ async def _resolve_user_id(token: str | None) -> str | None:
 
 
 async def _load_spread_meta(user_id: str | None) -> dict[str, Any] | None:
-    """Load a user's per-segment spread overrides from DB.
-
-    Returns ``None`` for anonymous sessions (no per-user spread). For
-    authenticated users returns a meta dict with structure::
+    """Per-connection spread context: ``None`` for anonymous sessions, else::
 
         {
-            "spreads": {segment_name: {"pips": float, "type": str}},
-            "token_segments": {},   # populated lazily at subscribe time
+            "user_id": str,
+            "spreads": {admin_row: {"pips": float, "type": str}},  # pips > 0 only
+            "token_segments": {token: admin_row},
+            "rows_done": set[admin_row],
         }
 
-    Only segments that have ``spreadPips > 0`` are included so the
-    ``_frame_for_ws`` hot-path never does useless work.
+    ``spreads`` is filled per admin row at subscribe time by
+    :func:`_register_token_segment` from ``get_effective_settings`` — the same
+    USER → SUB-ADMIN → BROKER → SUPER-ADMIN → base cascade the order ticket and
+    the fill use. It used to read only ``UserSegmentOverride``, so a spread an
+    admin / broker set for their pool never reached the client's live bid/ask
+    (watchlist, chart, P&L) while the ticket and the fill did apply it.
     """
     if not user_id:
         return None
-    meta: dict[str, Any] = {"spreads": {}, "token_segments": {}}
-    try:
-        from beanie import PydanticObjectId
-        from app.models.netting import UserSegmentOverride
-        uid = PydanticObjectId(user_id)
-        overrides = await UserSegmentOverride.find(
-            UserSegmentOverride.user_id == uid
-        ).to_list()
-        for o in overrides:
-            pips = getattr(o, "spreadPips", None)
-            stype = getattr(o, "spreadType", None)
-            if pips is not None and float(pips) > 0:
-                meta["spreads"][o.segment_name] = {
-                    "pips": float(pips),
-                    "type": str(stype or "fixed"),
-                }
-    except Exception:
-        logger.debug("spread_meta_load_failed uid=%s", user_id, exc_info=True)
-    return meta
+    return {"user_id": user_id, "spreads": {}, "token_segments": {}, "rows_done": set()}
 
 
 async def _register_token_segment(tok: str, meta: dict[str, Any]) -> None:
-    """Populate ``meta["token_segments"][tok]`` with the admin-row segment
-    name so ``_frame_for_ws`` can match it against the user's spread map.
-    Skips tokens already registered. Results are Redis-cached upstream."""
+    """Map ``tok`` to its admin row and, the first time that row is seen on
+    this connection, resolve the user's effective spread for it."""
     if tok in meta.get("token_segments", {}):
         return
     try:
         seg_info = await market_data_service.get_segment_for_token(tok)
-        if seg_info:
-            from app.services.netting_service import resolve_admin_row
-            seg_type, _sym = seg_info
-            admin_row = resolve_admin_row(seg_type, _sym)
-            meta.setdefault("token_segments", {})[tok] = admin_row
+        if not seg_info:
+            return
+        from app.services.netting_service import get_effective_settings, resolve_admin_row
+
+        seg_type, _sym = seg_info
+        admin_row = resolve_admin_row(seg_type, _sym)
+        meta.setdefault("token_segments", {})[tok] = admin_row
+        done = meta.setdefault("rows_done", set())
+        if admin_row in done or not meta.get("user_id"):
+            return
+        done.add(admin_row)
+        # ponytail: one resolution per segment row per connection — symbol-level
+        # script spreads aren't reflected here, and an admin edit shows after the
+        # client reconnects (page reload). Per-symbol resolution if that matters.
+        eff = await get_effective_settings(meta["user_id"], admin_row)
+        s = eff.get("settings", eff)
+        pips = float(s.get("spread_pips") or 0)
+        if pips > 0:
+            meta.setdefault("spreads", {})[admin_row] = {
+                "pips": pips,
+                "type": str(s.get("spread_type") or "fixed").lower(),
+            }
     except Exception:
         logger.debug("token_segment_lookup_failed token=%s", tok, exc_info=True)
 
@@ -171,9 +172,8 @@ async def market_ws(
     and the 5 s heartbeat-snapshot pump are preserved exactly.
 
     Per-user spread: pass ``?token=<jwt>`` to receive bid/ask prices
-    adjusted to the spread the admin configured for this user's account
-    (``UserSegmentOverride.spreadPips``). Without a token (or when no
-    override exists) the connection receives the global admin spread.
+    adjusted to this user's effective pool spread (see _load_spread_meta).
+    Without a token the connection receives the global admin spread.
     """
     # Per-IP rate limit — reject before accept() so a flooding client
     # doesn't even get a connection slot. Code 4429 mirrors HTTP 429.
