@@ -12,7 +12,8 @@ from typing import Literal
 from app.core.redis_client import get_redis
 
 OtpPurpose = Literal["register", "login", "reset_password", "withdrawal"]
-OTP_TTL_SEC = 300  # 5 minutes
+# 15 min, not 5: Gmail sometimes delivers our OTP mail 10-40 min late.
+OTP_TTL_SEC = 900
 OTP_LENGTH = 6
 MAX_ATTEMPTS = 5
 
@@ -30,8 +31,19 @@ def _attempts_key(purpose: OtpPurpose, identifier: str) -> str:
 
 
 async def issue_otp(purpose: OtpPurpose, identifier: str, *, ttl_sec: int = OTP_TTL_SEC) -> str:
-    code = generate_otp()
+    """Code for this purpose/identifier. "Resend" while the last code is
+    alive sends the SAME code (TTL refreshed): with a fresh code each time,
+    every late-arriving mail held a dead code and users looped on "Invalid
+    OTP". The attempt counter is kept, so resends buy no extra guesses."""
     r = get_redis()
+    live = await r.get(_key(purpose, identifier))
+    if live:
+        pipe = r.pipeline()
+        pipe.expire(_key(purpose, identifier), ttl_sec)
+        pipe.expire(_attempts_key(purpose, identifier), ttl_sec)
+        await pipe.execute()
+        return live if isinstance(live, str) else live.decode()
+    code = generate_otp()
     pipe = r.pipeline()
     pipe.setex(_key(purpose, identifier), ttl_sec, code)
     pipe.delete(_attempts_key(purpose, identifier))

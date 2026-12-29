@@ -21,7 +21,7 @@ from email.message import EmailMessage
 from email.utils import formataddr
 
 from app.core.config import settings
-from app.utils.otp import OtpPurpose
+from app.utils.otp import OTP_TTL_SEC, OtpPurpose
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +146,7 @@ def _otp_html(code: str, intro: str) -> str:
             <div style="margin:22px 0;text-align:center;">
               <span style="display:inline-block;font-size:34px;font-weight:800;letter-spacing:10px;color:{BRAND_BG};background:#eef7f2;border:1px solid #cdeadd;border-radius:12px;padding:16px 22px;">{code}</span>
             </div>
-            <p style="margin:0 0 6px;font-size:13px;color:#6b7a72;">This code expires in 5 minutes and can be used once.</p>
+            <p style="margin:0 0 6px;font-size:13px;color:#6b7a72;">This code expires in {OTP_TTL_SEC // 60} minutes and can be used once.</p>
             <p style="margin:0;font-size:13px;color:#6b7a72;">Never share this code with anyone — {BRAND_NAME} staff will never ask for it.</p>
           </td></tr>
           <tr><td style="padding:20px 28px 26px;border-top:1px solid #eef1ef;margin-top:10px;">
@@ -166,5 +166,8 @@ async def send_otp_email(*, to: str, code: str, purpose: OtpPurpose) -> bool:
     subject, intro = _PURPOSE_COPY.get(
         purpose, (f"{BRAND_NAME} — your verification code", "Use the code below to continue.")
     )
-    text = f"{intro}\n\nYour {BRAND_NAME} code is: {code}\n\nThis code expires in 5 minutes and can be used once. Never share it with anyone."
+    text = (
+        f"{intro}\n\nYour {BRAND_NAME} code is: {code}\n\n"
+        f"This code expires in {OTP_TTL_SEC // 60} minutes and can be used once. Never share it with anyone."
+    )
     return await send_email(to=to, subject=subject, html=_otp_html(code, intro), text=text)
