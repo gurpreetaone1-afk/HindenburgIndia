@@ -159,6 +159,19 @@ def tp_hold_error(risk: dict[str, Any], opened_at: datetime | None) -> str | Non
     )
 
 
+def row_open_lots(positions, row: str, *, skip_id=None) -> float:
+    """Open lots (abs, in LOTS) of ``positions`` whose instrument resolves to
+    the admin segment row ``row`` — the "Max Exchange Lots" running total."""
+    total = 0.0
+    for p in positions:
+        if skip_id is not None and p.id == skip_id:
+            continue
+        if netting_service.resolve_admin_row(p.instrument.segment, p.instrument.symbol) != row:
+            continue
+        total += abs(float(p.quantity or 0)) / max(1, int(p.instrument.lot_size or 1))
+    return total
+
+
 async def validate(
     *,
     user: User,
@@ -512,22 +525,26 @@ async def validate(
             f"Per-instrument cap reached: would hold {abs(projected_net)} > {max_each}",
             code="MAX_EACH_EXCEEDED",
         )
-    if (
-        not is_reducing
-        and not is_squareoff
-        and product_type == ProductType.MIS
-        and intra_limit
-        and (tracker.intraday_lots if tracker else 0) + lots > intra_limit
-    ):
-        raise OrderRejectedError(f"Intraday lot limit {intra_limit} reached", code="INTRADAY_LIMIT")
-    if (
-        not is_reducing
-        and not is_squareoff
-        and product_type in (ProductType.NRML, ProductType.CNC)
-        and hold_limit
-        and (tracker.holding_lots if tracker else 0) + lots > hold_limit
-    ):
-        raise OrderRejectedError(f"Holding lot limit {hold_limit} reached", code="HOLDING_LIMIT")
+    # "Max Exchange Lots" (intraday_lot_limit == holding_lot_limit, both from
+    # maxExchangeLots) caps the user's TOTAL open lots across every script of
+    # this segment row (e.g. all MCX futures), MIS + NRML together. It used to
+    # read the per-INSTRUMENT tracker, so it acted as a second per-script cap:
+    # with Max Lot/Script 2 + Max Exchange Lots 5 on MCX a client could hold
+    # 2 lots in each of 4 scripts = 8.
+    exch_limit = max(intra_limit, hold_limit)
+    if exch_limit and not is_reducing and not is_squareoff:
+        row = netting_service.resolve_admin_row(segment_type, instrument.symbol)
+        open_rows = await Position.find(
+            Position.user_id == user.id, Position.status == PositionStatus.OPEN
+        ).to_list()
+        # This script's own position counts as abs(projected_net) instead.
+        other_lots = row_open_lots(open_rows, row, skip_id=open_position.id if open_position else None)
+        would_hold = round(other_lots + abs(projected_net), 4)
+        if would_hold > exch_limit:
+            raise OrderRejectedError(
+                f"Max exchange lots {exch_limit} reached: would hold {would_hold:g} lots in {row}",
+                code="EXCHANGE_LOT_LIMIT",
+            )
 
     # 4) Limit-away check.
     #
