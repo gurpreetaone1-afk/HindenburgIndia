@@ -16,6 +16,12 @@ guide (app.finogo.site/api_docs.php):
    console and wants body ``success``. We don't trust or even decode it: it
    only triggers :func:`reconcile_deposits`, which asks the status API (2)
    before any money moves — same as the 60 s loop and the app's "Check".
+4. Payouts (withdrawals), sent only when the admin approves a withdrawal
+   without a UTR: ``{base}/create_payout.php`` takes the same
+   ``public_key`` + encrypted ``payload`` (order_id, amount, account_number,
+   ifsc_code, holder_name, bank_name; minimum ₹2,000) and pays from the
+   merchant's FinoGo wallet. ``{base}/check_payout_status.php`` (private_key +
+   order_id) answers SUCCESS + utr, or 404 "Payout transaction not found.".
 """
 from __future__ import annotations
 
@@ -25,12 +31,15 @@ import logging
 import re
 import secrets
 import time
+from datetime import UTC, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import httpx
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+from app.utils.time_utils import now_utc
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +142,112 @@ def paid_problem(d: dict[str, Any], *, want: Decimal) -> str | None:
     return None
 
 
+# ── Payouts ──────────────────────────────────────────────────────────
+PAYOUT_MIN = Decimal("2000")  # FinoGo's documented minimum
+PAYOUT_REF = "finogo:"  # WithdrawalRequest.gateway_ref = "finogo:<order>"
+_PAYOUT_FAILED = {"FAILED", "FAILURE", "REJECTED", "REVERSED", "CANCELLED", "REFUNDED"}
+# A payout FinoGo still doesn't know this long after approval never reached it
+# (create got no answer), so the poll refunds it.
+MISSING_GRACE = timedelta(minutes=15)
+
+
+async def creds_for_user(user_id) -> tuple[str, str] | None:
+    """FinoGo creds of the admin that owns ``user_id``, else None."""
+    from app.models.user import User
+
+    user = await User.get(user_id)
+    admin_id = getattr(user, "assigned_admin_id", None) if user else None
+    return creds_of(await User.get(admin_id)) if admin_id else None
+
+
+def payout_problem(amount: Decimal, bank) -> str | None:
+    """Why FinoGo can't pay this withdrawal, or None."""
+    if amount < PAYOUT_MIN:
+        return f"FinoGo pays out from ₹{PAYOUT_MIN:,.0f}"
+    if not all((getattr(bank, f, None) or "").strip() for f in ("account_number", "ifsc", "holder")):
+        return "FinoGo pays only to a bank account (account number, IFSC and holder name)"
+    return None
+
+
+async def payout_status(order: str, *, private_key: str) -> tuple[str, str | None]:
+    """("success", utr) / ("failed", None) / ("missing", None) when FinoGo has
+    no such payout / ("pending", None)."""
+    d = await _post("/check_payout_status.php", {"private_key": private_key, "order_id": order}, order)
+    s = str(d.get("status") or "").strip().upper()
+    if s == "ERROR":
+        return ("missing" if "not found" in str(d.get("message") or "").lower() else "pending"), None
+    if str(d.get("order_id") or order) != order:
+        return "pending", None
+    if s == "SUCCESS":
+        utr = str(d.get("utr") or "").strip()
+        return "success", (utr if utr and utr.upper() != "NA" else None)
+    return ("failed" if s in _PAYOUT_FAILED else "pending"), None
+
+
+async def create_payout(amount: Decimal, bank, *, public_key: str, private_key: str) -> str:
+    """Ask FinoGo to pay ``amount`` to ``bank``; returns the gateway_ref.
+
+    Raises FinoGoError only when FinoGo surely won't pay (safe to refund the
+    user). No answer is not a refusal: the payout may exist, so the row stays
+    PROCESSING and the status poll decides.
+    """
+    order = f"HBWD{int(time.time())}{secrets.randbelow(10**6):06d}"
+    payload = {
+        "order_id": order,
+        "amount": f"{amount:.2f}",
+        "account_number": re.sub(r"\s", "", bank.account_number or ""),
+        "ifsc_code": (bank.ifsc or "").strip().upper(),
+        "holder_name": (bank.holder or "").strip(),
+        "bank_name": (bank.name or "").strip(),
+    }
+    ref = PAYOUT_REF + order
+    try:
+        data = await _post(
+            "/create_payout.php", {"public_key": public_key, "payload": encrypt(payload, private_key)}, order
+        )
+    except FinoGoError:
+        return ref
+    if str(data.get("status") or "").lower() == "success":
+        return ref
+    # Refused, or an answer shape we don't know: the status API decides.
+    logger.warning("finogo_payout_not_ok ref=%s resp=%s", order, str(data)[:200])
+    try:
+        state, _ = await payout_status(order, private_key=private_key)
+    except FinoGoError:
+        return ref
+    if state in ("missing", "failed"):
+        raise FinoGoError(f"FinoGo refused the payout: {data.get('message') or 'no reason given'}")
+    return ref
+
+
+async def payout_verdict(row) -> tuple[str, str | None]:
+    """FinoGo's verdict on a PROCESSING withdrawal: ("success", utr),
+    ("failed", None) or ("pending", None)."""
+    creds = await creds_for_user(row.user_id)
+    if not creds:
+        return "pending", None
+    state, utr = await payout_status((row.gateway_ref or "")[len(PAYOUT_REF):], private_key=creds[1])
+    if state == "missing":
+        sent = row.processed_at or row.updated_at
+        if sent.tzinfo is None:
+            sent = sent.replace(tzinfo=UTC)
+        state = "failed" if now_utc() - sent > MISSING_GRACE else "pending"
+    return state, utr
+
+
+async def reconcile_payouts() -> None:
+    """Settle PROCESSING FinoGo payouts (the admin's withdrawal list does too)."""
+    from app.api.v1.admin.payin_out import _sync_payout_statuses
+    from app.models.transaction import WithdrawalRequest, WithdrawalStatus
+
+    rows = await WithdrawalRequest.find({
+        "status": WithdrawalStatus.PROCESSING.value,
+        "gateway_ref": {"$regex": f"^{PAYOUT_REF}"},
+    }).to_list()
+    if rows:
+        await _sync_payout_statuses(rows)
+
+
 async def _deposit_and_creds(order: str):
     from app.models.transaction import DepositRequest
     from app.models.user import User
@@ -178,10 +293,7 @@ async def reconcile_deposits(*, max_age_hours: int = 24) -> int:
     PENDING -> credited); FinoGo's webhook is never decoded, so this poll is the
     only path. A rejected deposit FinoGo still calls PENDING/FAILED is left as is.
     """
-    from datetime import timedelta
-
     from app.models.transaction import DepositRequest, DepositStatus
-    from app.utils.time_utils import now_utc
 
     pending = await DepositRequest.find({
         "status": {"$in": [DepositStatus.PENDING.value, DepositStatus.REJECTED.value]},
@@ -208,4 +320,8 @@ async def deposit_reconcile_loop(interval_sec: float = 60.0) -> None:
                 logger.info("finogo_reconcile credited=%d", n)
         except Exception:
             logger.exception("finogo_reconcile_loop tick failed")
+        try:
+            await reconcile_payouts()
+        except Exception:
+            logger.exception("finogo_payout_reconcile tick failed")
         await asyncio.sleep(interval_sec)

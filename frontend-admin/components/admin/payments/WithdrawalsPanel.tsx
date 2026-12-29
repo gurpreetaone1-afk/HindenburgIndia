@@ -119,8 +119,12 @@ export function WithdrawalsPanel() {
   async function approve() {
     if (!approving) return;
     try {
-      await PayinOutAPI.approveWithdrawal(approving.id, { utr_number: approving.utr || undefined });
-      toast.success("Approved + wallet debited");
+      const res = await PayinOutAPI.approveWithdrawal(approving.id, { utr_number: approving.utr || undefined });
+      toast.success(
+        res?.status === "PROCESSING"
+          ? "Approved — payout sent to the user's bank via the gateway"
+          : "Approved + wallet debited",
+      );
       setApproving(null);
       qc.invalidateQueries({ queryKey: ["admin", "withdrawals"] });
     } catch (e: any) {
@@ -397,7 +401,7 @@ export function WithdrawalsPanel() {
             <DialogTitle>Approve withdrawal</DialogTitle>
           </DialogHeader>
           <Input
-            placeholder="UTR / payment reference (optional)"
+            placeholder="UTR if you paid it yourself (optional)"
             value={approving?.utr ?? ""}
             onChange={(e) => setApproving((r) => (r ? { ...r, utr: e.target.value } : r))}
           />

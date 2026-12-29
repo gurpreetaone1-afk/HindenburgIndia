@@ -2,13 +2,16 @@
 status verdict that decides a credit."""
 import base64
 import json
+from datetime import timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from app.services import finogo_service as fg
+from app.utils.time_utils import now_utc
 
 KEY = "1234567890123456"
 
@@ -61,3 +64,87 @@ async def test_reconcile_also_rechecks_rejected(monkeypatch):
     assert await fg.reconcile_deposits() == 0
     assert set(seen["status"]["$in"]) == {"PENDING", "REJECTED"}
     assert seen["idempotency_key"] == {"$regex": "^finogo:"}
+
+
+BANK = SimpleNamespace(
+    account_number="50100482917364", ifsc="hdfc0004120", holder="A Mehta", name="HDFC", upi_id=None
+)
+
+
+def test_payout_problem():
+    assert fg.payout_problem(Decimal("2000"), BANK) is None
+    assert "2,000" in fg.payout_problem(Decimal("1999"), BANK)
+    upi_only = SimpleNamespace(account_number=None, ifsc=None, holder=None, name=None, upi_id="a@upi")
+    assert fg.payout_problem(Decimal("5000"), upi_only)
+
+
+async def test_create_payout_refunds_only_when_finogo_has_no_payout(monkeypatch):
+    answers = []
+
+    async def fake_post(path, data, ref, **kw):
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    monkeypatch.setattr(fg, "_post", fake_post)
+
+    async def send():
+        return await fg.create_payout(Decimal("2500"), BANK, public_key="FNG_PK_1", private_key=KEY)
+
+    answers[:] = [{"status": "success"}]
+    assert (await send()).startswith("finogo:HBWD")
+    # Refused and FinoGo has no such payout: safe to refund (raise).
+    answers[:] = [{"status": "error", "message": "Insufficient wallet balance"},
+                  {"status": "ERROR", "message": "Payout transaction not found."}]
+    with pytest.raises(fg.FinoGoError, match="Insufficient wallet balance"):
+        await send()
+    # Odd answer but FinoGo does have it: keep it for the poll, no refund.
+    answers[:] = [{"msg": "queued"}, {"status": "PENDING", "order_id": None}]
+    assert (await send()).startswith("finogo:")
+    # No answer at all: it may exist, never refund on that.
+    answers[:] = [fg.FinoGoError("timeout")]
+    assert (await send()).startswith("finogo:")
+
+
+async def test_payout_status(monkeypatch):
+    replies = {
+        "A": {"status": "SUCCESS", "order_id": "A", "utr": "634819204751"},
+        "B": {"status": "FAILED", "order_id": "B"},
+        "C": {"status": "ERROR", "message": "Payout transaction not found."},
+        "D": {"status": "PROCESSING", "order_id": "D"},
+        "E": {"status": "SUCCESS", "order_id": "other"},
+    }
+
+    async def fake_post(path, data, ref, **kw):
+        assert path == "/check_payout_status.php"
+        return replies[data["order_id"]]
+
+    monkeypatch.setattr(fg, "_post", fake_post)
+    got = {k: await fg.payout_status(k, private_key=KEY) for k in replies}
+    assert got == {
+        "A": ("success", "634819204751"),
+        "B": ("failed", None),
+        "C": ("missing", None),
+        "D": ("pending", None),
+        "E": ("pending", None),
+    }
+
+
+async def test_missing_payout_fails_only_after_grace(monkeypatch):
+    async def creds(_uid):
+        return ("FNG_PK_1", KEY)
+
+    async def status(order, *, private_key):
+        assert order == "HBWD1"
+        return "missing", None
+
+    monkeypatch.setattr(fg, "creds_for_user", creds)
+    monkeypatch.setattr(fg, "payout_status", status)
+
+    def row(age_min):
+        return SimpleNamespace(user_id=1, gateway_ref="finogo:HBWD1", updated_at=None,
+                               processed_at=now_utc() - timedelta(minutes=age_min))
+
+    assert await fg.payout_verdict(row(1)) == ("pending", None)
+    assert await fg.payout_verdict(row(20)) == ("failed", None)

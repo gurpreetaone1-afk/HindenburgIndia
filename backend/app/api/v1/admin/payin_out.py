@@ -56,29 +56,39 @@ async def _auto_payout_on() -> bool:
     return bool(row.setting_value) if row is not None else False  # default OFF
 
 
-async def _maybe_auto_payout(r, amount, admin) -> str | None:
+async def _maybe_auto_payout(r, amount, admin, *, utr: str | None = None) -> str | None:
     """Disburse an approved withdrawal through the payout gateway.
 
     Returns the gateway reference when the payout was accepted, or None when
-    auto-payout doesn't apply (feature off, no key, or the user belongs to an
-    admin rather than the super-admin pool) — the caller then keeps today's
-    manual behaviour.
+    auto-payout doesn't apply — the caller then keeps today's manual
+    behaviour. Two gateways:
+
+    * FinoGo, for users of an admin with FinoGo wired, when the admin
+      approves WITHOUT a UTR (a UTR means they paid it themselves).
+    * Divinepay, for the super-admin pool, when the platform auto-payout
+      switch is on.
 
     On a gateway refusal the user's wallet is REFUNDED and the request is put
     back to PENDING before the error is surfaced, because in that case no
     money left the building.
     """
     from app.models.user import User
-    from app.services import divinepay_service
+    from app.services import divinepay_service, finogo_service
 
-    if not divinepay_service.is_configured() or not await _auto_payout_on():
-        return None
-    user = await User.get(r.user_id)
-    if user is None or getattr(user, "assigned_admin_id", None):
-        return None  # admin-owned users keep the manual flow for now
+    finogo = None if utr else await finogo_service.creds_for_user(r.user_id)
+    if finogo is None:
+        if not divinepay_service.is_configured() or not await _auto_payout_on():
+            return None
+        user = await User.get(r.user_id)
+        if user is None or getattr(user, "assigned_admin_id", None):
+            return None  # other admin-owned users keep the manual flow
 
     bank = r.bank
     try:
+        if finogo:
+            return await finogo_service.create_payout(
+                amount, bank, public_key=finogo[0], private_key=finogo[1]
+            )
         res = await divinepay_service.create_payout(
             amount,
             upi=(bank.upi_id or None) if bank else None,
@@ -126,25 +136,47 @@ async def _sync_payout_statuses(rows) -> None:
     size, only PROCESSING rows). Move to a background loop if payout volume
     ever makes the list feel slow.
     """
-    from app.services import divinepay_service
+    from app.services import divinepay_service, finogo_service
 
     pending = [x for x in rows if x.status == WithdrawalStatus.PROCESSING and getattr(x, "gateway_ref", None)]
     if not pending:
         return
+    coll = WithdrawalRequest.get_motor_collection()
     for row in pending:
+        utr = None
         try:
-            data = await divinepay_service.check_payout_status(row.gateway_ref)
-            state = divinepay_service.payout_state(data)
+            if row.gateway_ref.startswith(finogo_service.PAYOUT_REF):
+                state, utr = await finogo_service.payout_verdict(row)
+            else:
+                data = await divinepay_service.check_payout_status(row.gateway_ref)
+                state = divinepay_service.payout_state(data)
         except Exception:
             continue  # gateway hiccup — leave it PROCESSING, try again next load
         if state == "success":
-            row.status = WithdrawalStatus.COMPLETED
-            await WithdrawalRequest.get_motor_collection().update_one(
-                {"_id": row.id},
-                {"$set": {"status": WithdrawalStatus.COMPLETED.value, "updated_at": now_utc()}},
+            done: dict[str, Any] = {"status": WithdrawalStatus.COMPLETED.value, "updated_at": now_utc()}
+            if utr and not row.utr_number:
+                done["utr_number"] = utr
+            res = await coll.update_one(
+                {"_id": row.id, "status": WithdrawalStatus.PROCESSING.value}, {"$set": done}
             )
+            if res.modified_count:
+                row.status = WithdrawalStatus.COMPLETED
+                row.utr_number = done.get("utr_number", row.utr_number)
         elif state == "failed":
-            # Gateway could not pay out — give the money back.
+            # Gateway could not pay out — give the money back. Claim the row
+            # first so two syncs (list view + poll loop) can't both refund it.
+            claimed = await coll.find_one_and_update(
+                {"_id": row.id, "status": WithdrawalStatus.PROCESSING.value},
+                {
+                    "$set": {
+                        "status": WithdrawalStatus.REJECTED.value,
+                        "rejection_reason": "Payout failed at the gateway - amount returned",
+                        "updated_at": now_utc(),
+                    }
+                },
+            )
+            if claimed is None:
+                continue
             try:
                 await wallet_service.adjust(
                     row.user_id,
@@ -157,18 +189,12 @@ async def _sync_payout_statuses(rows) -> None:
                 )
             except Exception:
                 logger.exception("payout_refund_failed withdrawal=%s", row.id)
+                await coll.update_one(
+                    {"_id": row.id},
+                    {"$set": {"status": WithdrawalStatus.PROCESSING.value, "rejection_reason": None}},
+                )
                 continue
             row.status = WithdrawalStatus.REJECTED
-            await WithdrawalRequest.get_motor_collection().update_one(
-                {"_id": row.id},
-                {
-                    "$set": {
-                        "status": WithdrawalStatus.REJECTED.value,
-                        "rejection_reason": "Payout failed at the gateway - amount returned",
-                        "updated_at": now_utc(),
-                    }
-                },
-            )
 
 
 async def _payment_user_filter(admin, search: str | None):
@@ -813,6 +839,22 @@ async def approve_withdrawal(
             ),
         )
 
+    # FinoGo admins: approving without a UTR sends the money through FinoGo,
+    # so refuse up front what FinoGo can't pay (no debit/refund churn).
+    if not payload.utr_number:
+        from app.services import finogo_service
+
+        problem = (
+            finogo_service.payout_problem(amount, r.bank)
+            if await finogo_service.creds_for_user(r.user_id)
+            else None
+        )
+        if problem:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{problem}. Pay it yourself and approve with the UTR, or reject it.",
+            )
+
     # ── Atomic claim (double-debit guard) ────────────────────────────
     # Same TOCTOU as the deposit approve: a double-click fires two
     # approves that both pass the read-time PENDING check, so the old
@@ -863,13 +905,13 @@ async def approve_withdrawal(
         )
         raise
 
-    # ── Auto-payout via the gateway (super-admin pool only) ──────────
-    # The wallet is already debited above. If auto-payout is on and this
-    # user belongs to the super admin (no owning admin), disburse now and
-    # park the row in PROCESSING until the gateway confirms. Any failure
+    # ── Auto-payout via the gateway ──────────────────────────────────
+    # The wallet is already debited above. FinoGo admins (no UTR given) or
+    # the super-admin pool with auto-payout on: disburse now and park the
+    # row in PROCESSING until the gateway confirms. Any failure
     # refunds the wallet and returns the request to the queue — the user is
     # never left debited for money that did not leave.
-    payout_ref = await _maybe_auto_payout(r, amount, admin)
+    payout_ref = await _maybe_auto_payout(r, amount, admin, utr=payload.utr_number)
     if payout_ref:
         await WithdrawalRequest.get_motor_collection().update_one(
             {"_id": r.id},
