@@ -40,3 +40,24 @@ def test_amount_limits_and_creds():
 
     assert fg.creds_of(admin(KEY)) == ("FNG_PK_1", KEY)
     assert fg.creds_of(admin("")) is None
+
+
+async def test_reconcile_also_rechecks_rejected(monkeypatch):
+    # FinoGo can confirm hours late, after the admin rejected the deposit:
+    # the poll must still look at REJECTED rows so credit_paid can revive them.
+    from app.models.transaction import DepositRequest
+
+    seen = {}
+
+    class _Q:
+        async def to_list(self):
+            return []
+
+    def fake_find(flt):
+        seen.update(flt)
+        return _Q()
+
+    monkeypatch.setattr(DepositRequest, "find", fake_find)
+    assert await fg.reconcile_deposits() == 0
+    assert set(seen["status"]["$in"]) == {"PENDING", "REJECTED"}
+    assert seen["idempotency_key"] == {"$regex": "^finogo:"}

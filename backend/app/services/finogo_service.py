@@ -169,15 +169,22 @@ async def confirm(order: str) -> str:
 
 
 async def reconcile_deposits(*, max_age_hours: int = 24) -> int:
-    """Ask FinoGo about every PENDING FinoGo deposit of the last day, so a paid
-    deposit lands even when its webhook never arrives."""
+    """Ask FinoGo about every PENDING or REJECTED FinoGo deposit of the last
+    day, so a paid deposit lands even when its webhook never arrives.
+
+    REJECTED too: FinoGo can confirm a payment hours late (seen 1 h 53 m), by
+    which time the admin may have rejected the "unpaid" deposit. Other gateways
+    revive such a deposit from their webhook (credit_paid flips REJECTED ->
+    PENDING -> credited); FinoGo's webhook is never decoded, so this poll is the
+    only path. A rejected deposit FinoGo still calls PENDING/FAILED is left as is.
+    """
     from datetime import timedelta
 
     from app.models.transaction import DepositRequest, DepositStatus
     from app.utils.time_utils import now_utc
 
     pending = await DepositRequest.find({
-        "status": DepositStatus.PENDING.value,
+        "status": {"$in": [DepositStatus.PENDING.value, DepositStatus.REJECTED.value]},
         "idempotency_key": {"$regex": f"^{KEY_PREFIX}:"},
         "created_at": {"$gte": now_utc() - timedelta(hours=max_age_hours)},
     }).to_list()
