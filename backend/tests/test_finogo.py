@@ -94,6 +94,9 @@ async def test_create_payout_refunds_only_when_finogo_has_no_payout(monkeypatch)
 
     answers[:] = [{"status": "success"}]
     assert (await send()).startswith("finogo:HBWD")
+    # FinoGo's real "accepted" answer: no status lookup (answers has one item).
+    answers[:] = [{"status": "PENDING", "message": "Payout request queued successfully"}]
+    assert (await send()).startswith("finogo:HBWD")
     # Refused and FinoGo has no such payout: safe to refund (raise).
     answers[:] = [{"status": "error", "message": "Insufficient wallet balance"},
                   {"status": "ERROR", "message": "Payout transaction not found."}]

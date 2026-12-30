@@ -207,7 +207,10 @@ async def create_payout(amount: Decimal, bank, *, public_key: str, private_key: 
         )
     except FinoGoError:
         return ref
-    if str(data.get("status") or "").lower() == "success":
+    # FinoGo answers an accepted payout with "PENDING: Payout request queued
+    # successfully". Never second-guess that via the status API: a lagging
+    # "not found" there would refund a payout FinoGo still sends.
+    if str(data.get("status") or "").lower() in ("success", "pending", "processing", "queued"):
         return ref
     # Refused, or an answer shape we don't know: the status API decides.
     logger.warning("finogo_payout_not_ok ref=%s resp=%s", order, str(data)[:200])
