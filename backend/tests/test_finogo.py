@@ -72,8 +72,13 @@ BANK = SimpleNamespace(
 
 
 def test_payout_problem():
-    assert fg.payout_problem(Decimal("2000"), BANK) is None
-    assert "2,000" in fg.payout_problem(Decimal("1999"), BANK)
+    assert fg.payout_problem(Decimal("1000"), BANK) is None
+    assert "1,000" in fg.payout_problem(Decimal("999"), BANK)
+    # Junk details from a test withdrawal: caught before any money moves.
+    junk_acct = SimpleNamespace(account_number="94-9438464", ifsc="HDFC0004120", holder="x")
+    assert "Account number" in fg.payout_problem(Decimal("1000"), junk_acct)
+    junk_ifsc = SimpleNamespace(account_number="668464820", ifsc="CHACHC", holder="x")
+    assert "IFSC" in fg.payout_problem(Decimal("1000"), junk_ifsc)
     upi_only = SimpleNamespace(account_number=None, ifsc=None, holder=None, name=None, upi_id="a@upi")
     assert fg.payout_problem(Decimal("5000"), upi_only)
 
@@ -151,3 +156,22 @@ async def test_missing_payout_fails_only_after_grace(monkeypatch):
 
     assert await fg.payout_verdict(row(1)) == ("pending", None)
     assert await fg.payout_verdict(row(20)) == ("failed", None)
+
+
+def test_admin_sees_how_each_withdrawal_is_paid():
+    from app.api.v1.admin.payin_out import _payout_process
+
+    def row(status, ref=None, utr=None, amount="1500"):
+        return SimpleNamespace(status=status, gateway_ref=ref, utr_number=utr, amount=amount, bank=BANK)
+
+    def label(r, finogo=True):
+        p = _payout_process(r, finogo=finogo)
+        return p and p["label"]
+
+    assert "FinoGo sends it" in label(row("PENDING"))
+    assert "1,000" in label(row("PENDING", amount="500"))
+    assert label(row("PENDING"), finogo=False) is None
+    assert "manually" in label(row("COMPLETED", utr="ghy"))
+    assert label(row("PROCESSING", ref="finogo:HBWD1")).startswith("Sent to FinoGo")
+    assert label(row("COMPLETED", ref="finogo:HBWD1")) == "Paid via FinoGo"
+    assert "failed" in label(row("REJECTED", ref="finogo:HBWD1"))

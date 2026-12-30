@@ -38,7 +38,7 @@ type TabDef = {
 
 const TABS: TabDef[] = [
   { id: "deposits", label: "Deposits", description: "User-initiated deposit requests — review proof, approve to credit wallet, or reject with reason.", perm: "deposits" },
-  { id: "withdrawals", label: "Withdrawals", description: "User withdrawal requests — verify bank, approve with UTR to debit, or reject with reason.", perm: "withdrawals" },
+  { id: "withdrawals", label: "Withdrawals", description: "User withdrawal requests — verify bank, then approve (UTR empty = your payout gateway sends it; UTR = you paid it yourself) or reject with reason.", perm: "withdrawals" },
   // Settlement Requests — queued automatically when an `auto_settlement
   // = false` user's wallet goes negative. Admin approval is what
   // floors the wallet to 0 and books the shortfall into

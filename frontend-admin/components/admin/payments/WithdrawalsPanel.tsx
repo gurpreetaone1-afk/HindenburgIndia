@@ -79,6 +79,24 @@ function CopyableField({
   );
 }
 
+/** How the withdrawal is / will be paid (backend `process`), under Status. */
+const PROCESS_TONE: Record<string, string> = {
+  info: "text-sky-600 dark:text-sky-400",
+  ok: "text-emerald-600 dark:text-emerald-400",
+  warn: "text-amber-600 dark:text-amber-400",
+  bad: "text-destructive",
+  muted: "text-muted-foreground",
+};
+
+function ProcessNote({ p, className }: { p?: { label: string; tone: string } | null; className?: string }) {
+  if (!p) return null;
+  return (
+    <span className={cn("block max-w-[230px] text-[10px] leading-tight", PROCESS_TONE[p.tone] ?? PROCESS_TONE.muted, className)}>
+      {p.label}
+    </span>
+  );
+}
+
 export function WithdrawalsPanel() {
   const qc = useQueryClient();
   const me = useAdminAuthStore((s) => s.admin);
@@ -220,7 +238,16 @@ export function WithdrawalsPanel() {
         <CopyableField value={r.utr_number ?? null} label="UTR" />
       ),
     },
-    { key: "status", header: "Status", render: (r) => <StatusPill status={r.status} /> },
+    {
+      key: "status",
+      header: "Status",
+      render: (r) => (
+        <div className="flex flex-col items-start gap-1">
+          <StatusPill status={r.status} />
+          <ProcessNote p={r.process} />
+        </div>
+      ),
+    },
     {
       key: "ledger",
       header: "LEDGER",
@@ -321,6 +348,7 @@ export function WithdrawalsPanel() {
           >
             <option value="">All</option>
             <option value="PENDING">Pending</option>
+            <option value="PROCESSING">Processing (gateway)</option>
             <option value="COMPLETED">Completed</option>
             <option value="REJECTED">Rejected</option>
           </select>
@@ -400,6 +428,10 @@ export function WithdrawalsPanel() {
           <DialogHeader>
             <DialogTitle>Approve withdrawal</DialogTitle>
           </DialogHeader>
+          <ProcessNote
+            p={items.find((x: any) => x.id === approving?.id)?.process}
+            className="max-w-none text-sm"
+          />
           <Input
             placeholder="UTR if you paid it yourself (optional)"
             value={approving?.utr ?? ""}
@@ -507,6 +539,7 @@ function WithdrawalMobileCard({
               })}
             </span>
           </div>
+          <ProcessNote p={r.process} className="mt-1 max-w-none" />
           <div className="mt-1 text-sm font-semibold leading-tight">
             {r.user_name || "—"}
           </div>

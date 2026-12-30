@@ -19,7 +19,7 @@ guide (app.finogo.site/api_docs.php):
 4. Payouts (withdrawals), sent only when the admin approves a withdrawal
    without a UTR: ``{base}/create_payout.php`` takes the same
    ``public_key`` + encrypted ``payload`` (order_id, amount, account_number,
-   ifsc_code, holder_name, bank_name; minimum ₹2,000) and pays from the
+   ifsc_code, holder_name, bank_name; minimum ₹1,000 per FinoGo) and pays from the
    merchant's FinoGo wallet. ``{base}/check_payout_status.php`` (private_key +
    order_id) answers SUCCESS + utr, or 404 "Payout transaction not found.".
 """
@@ -40,6 +40,7 @@ from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from app.utils.time_utils import now_utc
+from app.utils.validators import is_valid_ifsc
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +144,9 @@ def paid_problem(d: dict[str, Any], *, want: Decimal) -> str | None:
 
 
 # ── Payouts ──────────────────────────────────────────────────────────
-PAYOUT_MIN = Decimal("2000")  # FinoGo's documented minimum
+# FinoGo's docs say ₹2,000 but FinoGo told the merchant ₹1,000 (2026-12-30).
+# Below their real floor they refuse, and the approve path refunds.
+PAYOUT_MIN = Decimal("1000")
 PAYOUT_REF = "finogo:"  # WithdrawalRequest.gateway_ref = "finogo:<order>"
 _PAYOUT_FAILED = {"FAILED", "FAILURE", "REJECTED", "REVERSED", "CANCELLED", "REFUNDED"}
 # A payout FinoGo still doesn't know this long after approval never reached it
@@ -164,8 +167,14 @@ def payout_problem(amount: Decimal, bank) -> str | None:
     """Why FinoGo can't pay this withdrawal, or None."""
     if amount < PAYOUT_MIN:
         return f"FinoGo pays out from ₹{PAYOUT_MIN:,.0f}"
-    if not all((getattr(bank, f, None) or "").strip() for f in ("account_number", "ifsc", "holder")):
+    acct = re.sub(r"\s", "", getattr(bank, "account_number", None) or "")
+    ifsc = (getattr(bank, "ifsc", None) or "").strip().upper()
+    if not acct or not ifsc or not (getattr(bank, "holder", None) or "").strip():
         return "FinoGo pays only to a bank account (account number, IFSC and holder name)"
+    if not re.fullmatch(r"\d{9,18}", acct):
+        return "Account number looks wrong (needs 9-18 digits)"
+    if not is_valid_ifsc(ifsc):
+        return "IFSC looks wrong (format like HDFC0001234)"
     return None
 
 

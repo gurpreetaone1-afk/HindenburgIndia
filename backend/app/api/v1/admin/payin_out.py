@@ -197,6 +197,42 @@ async def _sync_payout_statuses(rows) -> None:
             row.status = WithdrawalStatus.REJECTED
 
 
+async def _finogo_user_ids(owner_map: dict[str, dict]) -> set[str]:
+    """User ids (str) whose owning admin has FinoGo payouts wired."""
+    from app.models.user import User
+    from app.services import finogo_service
+
+    admin_ids = {o["assigned_admin_id"] for o in owner_map.values() if o.get("assigned_admin_id")}
+    if not admin_ids:
+        return set()
+    admins = await User.find({"_id": {"$in": [PydanticObjectId(a) for a in admin_ids]}}).to_list()
+    wired = {str(a.id) for a in admins if finogo_service.creds_of(a)}
+    return {uid for uid, o in owner_map.items() if o.get("assigned_admin_id") in wired}
+
+
+def _payout_process(r, *, finogo: bool) -> dict[str, str] | None:
+    """How this withdrawal is / will be paid — shown under its Status."""
+    from app.services import finogo_service
+
+    ref = r.gateway_ref or ""
+    if ref:
+        via = "FinoGo" if ref.startswith(finogo_service.PAYOUT_REF) else "gateway"
+        return {
+            WithdrawalStatus.PROCESSING: {"label": f"Sent to {via} — waiting for the bank", "tone": "info"},
+            WithdrawalStatus.COMPLETED: {"label": f"Paid via {via}", "tone": "ok"},
+            WithdrawalStatus.REJECTED: {"label": f"{via} payout failed — amount returned", "tone": "bad"},
+        }.get(r.status)
+    if r.status == WithdrawalStatus.COMPLETED:
+        label = "Paid manually — UTR typed by admin" if r.utr_number else "Marked paid manually"
+        return {"label": label, "tone": "muted"}
+    if r.status == WithdrawalStatus.PENDING and finogo:
+        problem = finogo_service.payout_problem(to_decimal(r.amount), r.bank)
+        if problem:
+            return {"label": f"{problem} — pay yourself, approve with UTR", "tone": "warn"}
+        return {"label": "Approve with UTR empty → FinoGo sends it", "tone": "info"}
+    return None
+
+
 async def _payment_user_filter(admin, search: str | None):
     """Combine the admin's scope with an optional client-wise search into a
     single `user_id` allow-list for the deposit / withdrawal inboxes.
@@ -754,6 +790,7 @@ async def list_withdrawals(
     # Reconcile any gateway payouts still in flight before rendering.
     await _sync_payout_statuses(rows)
     owner_map = await build_owner_map([r.user_id for r in rows])
+    finogo_users = await _finogo_user_ids(owner_map)
 
     # Batch-lookup wallet balances so admin can see at approval time
     # whether the user actually has enough funds to withdraw.
@@ -779,6 +816,8 @@ async def list_withdrawals(
                     "remarks": r.remarks,
                     "utr_number": r.utr_number,
                     "rejection_reason": r.rejection_reason,
+                    "gateway_ref": r.gateway_ref,
+                    "process": _payout_process(r, finogo=str(r.user_id) in finogo_users),
                     "created_at": r.created_at,
                     "processed_at": r.processed_at,
                     "user_available_balance": (
