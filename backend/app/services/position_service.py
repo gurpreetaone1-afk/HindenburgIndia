@@ -2029,6 +2029,29 @@ async def list_closed_trade_events_fifo(
     return events[skip : skip + limit], total
 
 
+async def close_fill_openings(user_id: str | PydanticObjectId) -> dict[str, tuple[Any, float]]:
+    """Closing Trade id -> (open time, entry price) of the lots it closed, from
+    the same FIFO walk as the Closed blotter, so a statement shows what the app
+    shows. Open time = the earliest lot (holding counts from the first entry,
+    like the hold-time rule); entry = qty-weighted. A close with no surviving
+    opening fill (reopened cycle) comes back with open time None."""
+    events, _ = await list_closed_trade_events_fifo(user_id, limit=10**9)
+    acc: dict[str, list] = {}
+    for e in events:
+        rid = e.get("_row_id") or ""
+        if not rid.startswith("fifo_"):
+            continue
+        tid = rid[5:].rsplit("_", 1)[0]
+        o, c = e.get("opened_at"), e.get("closed_at")
+        o = o if o and c and o.replace(tzinfo=None) < c.replace(tzinfo=None) else None
+        a = acc.setdefault(tid, [None, 0.0, 0.0])
+        if o is not None and (a[0] is None or o.replace(tzinfo=None) < a[0].replace(tzinfo=None)):
+            a[0] = o
+        a[1] += float(e["entry_price"]) * float(e["qty"])
+        a[2] += float(e["qty"])
+    return {tid: (a[0], a[1] / a[2] if a[2] else 0.0) for tid, a in acc.items()}
+
+
 async def refresh_unrealized_pnl(
     position: Position,
     ltp: Decimal,

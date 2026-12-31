@@ -11,8 +11,8 @@ from fastapi.responses import StreamingResponse
 from app.core.dependencies import CurrentUser
 from app.models.trade import Trade
 from app.schemas.common import APIResponse
-from app.services import report_pdf_service
-from app.utils.time_utils import now_utc
+from app.services import position_service, report_pdf_service
+from app.utils.time_utils import now_utc, to_ist
 
 router = APIRouter(prefix="/reports", tags=["user-reports"])
 
@@ -307,9 +307,10 @@ def _d128(v: Any) -> float:
 
 
 def _fmt_dt(dt: datetime | None) -> str:
+    """Stored times are UTC; statements show IST."""
     if dt is None:
         return ""
-    return dt.strftime("%Y-%m-%d %H:%M:%S")
+    return to_ist(dt).strftime("%Y-%m-%d %H:%M:%S")
 
 
 @router.get("/tradebook/full-pdf")
@@ -362,21 +363,29 @@ async def tradebook_full_pdf(
 
     closed_rows: list[dict[str, Any]] = []
     sum_brokerage = 0.0
+    openings = await position_service.close_fill_openings(uid) if trades else {}
 
     for t in trades:
         pnl = _d128(t.pnl_inr) if t.pnl_inr else 0.0
         brokerage = _d128(t.brokerage)
         trade_price = _d128(t.price)
         sum_brokerage += brokerage
+        opening = openings.get(str(t.id))
+        is_close = opening is not None or t.pnl_inr is not None
+        opened_at = opening[0] if opening else None
         closed_rows.append({
             "time": _fmt_dt(t.executed_at),
-            "type": "Close",
+            # "Reversed": an admin reopen undid this close, so it has no open lot.
+            "type": ("Reversed" if t.superseded_by_reopen else "Close") if is_close else "Open",
             "ticket_id": t.trade_number,
             "script": t.instrument.symbol,
             "amount": f"{t.quantity:,.2f}",
             "type_detail": t.action.value,
-            "open_price": f"{trade_price:,.2f}",
-            "close_price": f"{trade_price:,.2f}",
+            "open_time": _fmt_dt(opened_at) if is_close else _fmt_dt(t.executed_at),
+            "close_time": _fmt_dt(t.executed_at) if is_close else "",
+            "holding": report_pdf_service.fmt_hold(opened_at, t.executed_at) if is_close else "",
+            "open_price": f"{opening[1]:,.2f}" if opening else ("" if is_close else f"{trade_price:,.2f}"),
+            "close_price": f"{trade_price:,.2f}" if is_close else "",
             "dp_wd_aj": "",
             "brokerage": brokerage,
             "commission": _d128(t.total_charges),
@@ -393,6 +402,7 @@ async def tradebook_full_pdf(
             "script": "",
             "amount": "",
             "type_detail": tx.transaction_type.value.title(),
+            "close_time": _fmt_dt(tx.created_at),
             "open_price": "",
             "close_price": "",
             "dp_wd_aj": f"{amt:,.2f}",
@@ -474,7 +484,7 @@ async def tradebook_full_pdf(
     payload = {
         "from_label": from_date.strftime("%Y-%m-%d") if from_date else "Beginning",
         "to_label": to_date.strftime("%Y-%m-%d") if to_date else "Now",
-        "generated_at": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "generated_at": _fmt_dt(now),
         "closed_transactions": closed_rows,
         "money_totals": money_totals,
         "opened_deals": opened_deals,

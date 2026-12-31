@@ -24,8 +24,8 @@ from app.models.transaction import (
 from app.models.user import User, UserRole, UserStatus
 from app.models.wallet import Wallet
 from app.schemas.common import APIResponse
-from app.services import report_pdf_service
-from app.utils.time_utils import now_utc
+from app.services import position_service, report_pdf_service
+from app.utils.time_utils import end_of_day_ist, now_utc, start_of_day_ist, to_ist
 
 router = APIRouter(prefix="/reports", tags=["admin-reports"])
 
@@ -155,9 +155,10 @@ def _d128(v: Any) -> float:
 
 
 def _fmt_dt(dt: datetime | None) -> str:
+    """Stored times are UTC; statements show IST."""
     if dt is None:
         return ""
-    return dt.strftime("%Y-%m-%d %H:%M:%S")
+    return to_ist(dt).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _fmt_dt_short(dt: datetime | None) -> str:
@@ -186,6 +187,12 @@ async def tradebook_pdf(
         raise NotFoundError("User not found")
 
     now = now_utc()
+    # The admin page sends bare dates ("2026-12-30"): read them as IST days and
+    # include the whole "To" day (midnight UTC used to drop that day's trades).
+    if from_date and from_date.tzinfo is None and from_date.time() == datetime.min.time():
+        from_date = start_of_day_ist(from_date.date())
+    if to_date and to_date.tzinfo is None and to_date.time() == datetime.min.time():
+        to_date = end_of_day_ist(to_date.date())
     q_time: dict[str, Any] = {}
     if from_date:
         q_time["$gte"] = from_date
@@ -213,6 +220,7 @@ async def tradebook_pdf(
 
     closed_rows: list[dict[str, Any]] = []
     sum_brokerage_from_trades = 0.0
+    openings = await position_service.close_fill_openings(uid) if trades else {}
 
     for t in trades:
         pnl = _d128(t.pnl_inr) if t.pnl_inr else 0.0
@@ -220,17 +228,23 @@ async def tradebook_pdf(
         total_charges = _d128(t.total_charges)
         trade_price = _d128(t.price)
         sum_brokerage_from_trades += brokerage
+        opening = openings.get(str(t.id))
+        is_close = opening is not None or t.pnl_inr is not None
+        opened_at = opening[0] if opening else None
 
         closed_rows.append({
             "time": _fmt_dt(t.executed_at),
-            "type": "Close",
+            # "Reversed": an admin reopen undid this close, so it has no open lot.
+            "type": ("Reversed" if t.superseded_by_reopen else "Close") if is_close else "Open",
             "ticket_id": t.trade_number,
             "script": t.instrument.symbol,
             "amount": f"{t.quantity:,.2f}",
             "type_detail": t.action.value,
-            "open_time": _fmt_dt(t.executed_at),
-            "open_price": f"{trade_price:,.2f}",
-            "close_price": f"{trade_price:,.2f}",
+            "open_time": _fmt_dt(opened_at) if is_close else _fmt_dt(t.executed_at),
+            "close_time": _fmt_dt(t.executed_at) if is_close else "",
+            "holding": report_pdf_service.fmt_hold(opened_at, t.executed_at) if is_close else "",
+            "open_price": f"{opening[1]:,.2f}" if opening else ("" if is_close else f"{trade_price:,.2f}"),
+            "close_price": f"{trade_price:,.2f}" if is_close else "",
             "dp_wd_aj": "",
             "brokerage": brokerage,
             "commission": total_charges,
@@ -250,6 +264,7 @@ async def tradebook_pdf(
             "amount": "",
             "type_detail": tx_type_label,
             "open_time": "",
+            "close_time": _fmt_dt(tx.created_at),
             "open_price": "",
             "close_price": "",
             "dp_wd_aj": f"{amt:,.2f}",
@@ -379,7 +394,7 @@ async def tradebook_pdf(
     payload = {
         "from_label": from_label,
         "to_label": to_label,
-        "generated_at": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "generated_at": _fmt_dt(now),
         "closed_transactions": closed_rows,
         "money_totals": money_totals,
         "opened_deals": opened_deals,
