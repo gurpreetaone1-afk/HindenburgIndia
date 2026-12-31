@@ -99,7 +99,7 @@ export function useTradeNow() {
     try {
       const pair = await AuthAPI.demoLogin();
       setSession(pair as any);
-      toast.success("Demo ready with ₹50,00,000 virtual money");
+      toast.success("Demo ready with virtual money");
       router.push("/dashboard");
     } catch {
       toast.error("Couldn't open the demo. Try again in a moment.");
@@ -437,7 +437,7 @@ export function useFaq() {
   return [
     {
       q: "What is the demo account?",
-      a: `Trade now opens a demo account with ₹50,00,000 in virtual money. It uses live prices and the same order types as a real ${brand} account. No KYC or deposit is needed.`,
+      a: `Trade now opens a demo account with virtual money. It uses live prices and the same order types as a real ${brand} account. No KYC or deposit is needed.`,
     },
     {
       q: "How do I open a real account?",

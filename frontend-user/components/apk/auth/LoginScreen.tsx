@@ -104,7 +104,7 @@ function LoginInner() {
     try {
       const pair = await AuthAPI.demoLogin();
       setSession(pair as any);
-      toast.success("Demo account ready — ₹50,00,000 virtual balance");
+      toast.success("Demo account ready");
       router.push("/dashboard");
     } catch {
       toast.error("Could not start demo. Please try again.");
@@ -195,7 +195,7 @@ function LoginInner() {
             variant="ghost"
             fullWidth
             className="mt-3"
-            label={demoLoading ? "Setting up demo…" : "Try Demo — ₹50,00,000 virtual"}
+            label={demoLoading ? "Setting up demo…" : "Try Demo — virtual money"}
             loading={demoLoading}
             onClick={handleDemoLogin}
           />

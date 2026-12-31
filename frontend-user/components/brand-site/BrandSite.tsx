@@ -159,7 +159,7 @@ function Hero({ quotes }: { quotes: Record<string, Quote> }) {
           variants={{ hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.7, ease: EASE } } }}
         >
           <TradeNowButton className="px-10 py-4 text-lg" />
-          <p className="text-sm text-[var(--bs-muted)]">Opens a demo with ₹50,00,000 virtual money. No KYC, no deposit.</p>
+          <p className="text-sm text-[var(--bs-muted)]">Opens a demo with virtual money. No KYC, no deposit.</p>
         </motion.div>
       </motion.div>
 

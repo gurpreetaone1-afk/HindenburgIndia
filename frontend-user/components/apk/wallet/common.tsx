@@ -90,7 +90,7 @@ export function DemoNotice({ title }: { title: string }) {
         </span>
         <div className="text-[18px] font-bold text-apk-text">Demo Account</div>
         <p className="text-[14px] text-apk-muted">
-          You&apos;re trading with <span className="font-semibold text-apk-text">₹50,00,000 virtual money</span>.
+          You&apos;re trading with <span className="font-semibold text-apk-text">virtual money</span>.
           Deposits and withdrawals are not available on demo accounts.
         </p>
         {signupOn ? (

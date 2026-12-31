@@ -120,7 +120,7 @@ function LoginPageInner() {
     try {
       const pair = await AuthAPI.demoLogin();
       setSession(pair as any);
-      toast.success("Demo account ready — ₹50,00,000 virtual balance");
+      toast.success("Demo account ready");
       router.push("/dashboard");
     } catch {
       toast.error("Could not start demo. Please try again.");
@@ -271,8 +271,8 @@ function LoginPageInner() {
                 "Setting up demo…"
               ) : (
                 <>
-                  Try Demo — ₹50,00,000
-                  <span className="hidden lg:inline"> virtual</span>
+                  Try Demo
+                  <span className="hidden lg:inline"> — virtual money</span>
                 </>
               )}
             </span>

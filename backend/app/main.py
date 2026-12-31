@@ -1021,63 +1021,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # owns the ticker pool (see `_feed_leader_main`), so it can't run as an
     # independently-locked loop on a possibly-different worker.
 
-    # Demo account cleanup: hourly sweep deletes demo accounts older than 7 days
-    # along with all their data (orders, positions, trades, wallet, transactions).
-    async def _demo_cleanup_loop():
-        from datetime import timedelta
-
-        from app.models.holding import Holding
-        from app.models.order import Order
-        from app.models.position import Position
-        from app.models.trade import Trade
-        from app.models.transaction import DepositRequest, WalletTransaction, WithdrawalRequest
-        from app.models.user import User
-        from app.models.wallet import Wallet
-        from app.services.auth_service import GLOBAL_DEMO_EMAILS
-
-        while True:
-            await _asyncio.sleep(3600)
-            try:
-                from app.utils.time_utils import now_utc
-
-                cutoff = now_utc() - timedelta(days=7)
-                # Purge legacy throwaway per-click demos (pre shared-demo era),
-                # but NEVER the single shared demo account — it's permanent and
-                # self-resets every 24h via demo_reset_loop. Without this guard
-                # the shared demo would vanish 7 days after creation.
-                demo_users = await User.find(
-                    User.is_demo == True,  # noqa: E712
-                    User.created_at < cutoff,
-                    {"email": {"$nin": GLOBAL_DEMO_EMAILS}},
-                ).to_list()
-                for u in demo_users:
-                    uid = u.id
-                    await _asyncio.gather(
-                        Order.find({"user_id": uid}).delete(),
-                        Position.find({"user_id": uid}).delete(),
-                        Trade.find({"user_id": uid}).delete(),
-                        Wallet.find({"user_id": uid}).delete(),
-                        WalletTransaction.find({"user_id": uid}).delete(),
-                        DepositRequest.find({"user_id": uid}).delete(),
-                        WithdrawalRequest.find({"user_id": uid}).delete(),
-                    )
-                    await u.delete()
-                    logger.info("demo_account_deleted user_id=%s", str(uid))
-                if demo_users:
-                    logger.info("demo_cleanup_done deleted=%d", len(demo_users))
-            except Exception:
-                logger.exception("demo_cleanup_failed")
-
-    # Leader-gated: this loop does bulk DELETEs (demo accounts + all their
-    # orders/positions/trades/wallet). Deletes are idempotent so running it
-    # on every worker is harmless-but-wasteful; the leader gate keeps it to
-    # ONE worker so 4 workers don't fire 4 concurrent delete sweeps hourly.
-    # It uses async Mongo only (no in-process price state) so it's safe on
-    # any worker — hence its own lock, not the leader:feed gate.
-    demo_cleanup_task: _asyncio.Task = _asyncio.create_task(
-        _supervise("demo_cleanup", _leader_only("demo_cleanup", _demo_cleanup_loop))
-    )
-    setattr(app, "_demo_cleanup_task", demo_cleanup_task)
+    # No demo purge: the only demo accounts are the shared platform demo
+    # (reset daily by demo_reset_loop) and demo IDs admins create for their
+    # own site's Try Demo. The old 7-day sweep deleted those admin IDs.
 
     logger.info(
         "app_started",

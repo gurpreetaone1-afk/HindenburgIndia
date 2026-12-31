@@ -361,8 +361,16 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     return APIResponse(data=OkResponse(message="Password updated"))
 
 
+def _no_demo(user) -> None:
+    """A demo account is shared by every visitor: one of them setting a
+    password or 2FA would lock out the rest and the owning admin."""
+    if getattr(user, "is_demo", False):
+        raise ValidationFailedError("This can't be changed on the demo account.")
+
+
 @router.post("/change-password", response_model=APIResponse[OkResponse])
 async def change_password(payload: ChangePasswordRequest, user: CurrentUser, request: Request):
+    _no_demo(user)
     await auth_service.change_password(user, current=payload.current_password, new=payload.new_password)
     await log_event(
         action=AuditAction.PASSWORD_CHANGE,
@@ -377,12 +385,14 @@ async def change_password(payload: ChangePasswordRequest, user: CurrentUser, req
 # ── 2FA ───────────────────────────────────────────────────────────────
 @router.post("/2fa/setup", response_model=APIResponse[TwoFASetupResponse])
 async def two_fa_setup(user: CurrentUser):
+    _no_demo(user)
     secret, uri = await auth_service.begin_2fa_setup(user)
     return APIResponse(data=TwoFASetupResponse(secret=secret, provisioning_uri=uri))
 
 
 @router.post("/2fa/enable", response_model=APIResponse[OkResponse])
 async def two_fa_enable(payload: TwoFAEnableRequest, user: CurrentUser):
+    _no_demo(user)
     backup = await auth_service.confirm_2fa(user, payload.code)
     return APIResponse(
         data=OkResponse(message=f"2FA enabled. Backup codes: {', '.join(backup)}"),
@@ -410,8 +420,22 @@ async def demo_login(request: Request):
     site_admin = await branding_service.find_admin_by_domain(_signup_host(request))
     if site_admin is not None and not getattr(site_admin, "signup_enabled", True):
         raise ValidationFailedError("Demo is not available on this site.")
+    # A domain admin's own demo ID (a client they created with "demo" on) is
+    # that site's Try Demo: every visitor shares it. Newest wins if several.
+    own = None
+    if site_admin is not None:
+        own = await User.find_one(
+            {
+                "assigned_admin_id": site_admin.id,
+                "role": UserRole.CLIENT.value,
+                "is_demo": True,
+                "status": UserStatus.ACTIVE.value,
+            },
+            sort=[("created_at", -1)],
+        )
     pair = await auth_service.create_demo_session(
         ip=_client_ip(request),
         user_agent=request.headers.get("user-agent"),
+        user=own,
     )
-    return APIResponse(data=pair, message="Demo account ready. ₹50,00,000 virtual balance credited.")
+    return APIResponse(data=pair, message="Demo account ready.")

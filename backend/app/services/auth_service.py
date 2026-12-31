@@ -425,13 +425,17 @@ LEGACY_DEMO_EMAILS: tuple[str, ...] = ("demo@marginplant.app",)
 GLOBAL_DEMO_EMAILS: list[str] = [GLOBAL_DEMO_EMAIL, *LEGACY_DEMO_EMAILS]
 
 
-async def create_demo_session(*, ip: str = "0.0.0.0", user_agent: str | None = None) -> TokenPair:
-    """Log into the single shared demo account (find-or-create), return a JWT pair."""
+async def create_demo_session(
+    *, ip: str = "0.0.0.0", user_agent: str | None = None, user=None
+) -> TokenPair:
+    """Log into ``user`` (a site's own demo ID) or else the single shared demo
+    account (find-or-create), return a JWT pair."""
     from app.models.transaction import TransactionType
     from app.models.user import AccountType, User
     from app.services import wallet_service
 
-    user = await User.find_one({"email": {"$in": GLOBAL_DEMO_EMAILS}})
+    if user is None:
+        user = await User.find_one({"email": {"$in": GLOBAL_DEMO_EMAILS}})
     if user is None:
         # First-ever demo login — provision the shared account exactly once.
         try:
