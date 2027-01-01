@@ -45,6 +45,36 @@ def test_amount_limits_and_creds():
     assert fg.creds_of(admin("")) is None
 
 
+async def test_create_retries_only_when_finogo_is_busy(monkeypatch):
+    busy = {"status": "error",
+            "message": "no payment system found with such params or payment system is disabled"}
+    ok = {"status": "success", "order_id": "FNG_1", "payment_url": "https://pay/x"}
+    answers, refs = [], []
+
+    async def fake_post(path, data, ref, **kw):
+        refs.append(ref)
+        return answers.pop(0)
+
+    monkeypatch.setattr(fg, "_post", fake_post)
+    monkeypatch.setattr(fg, "RETRY_GAP_S", 0)
+
+    async def create():
+        return await fg.create_payin(Decimal("1000"), public_key="FNG_PK_1", private_key=KEY, mobile="")
+
+    answers[:] = [busy, busy, ok]
+    got = await create()
+    assert got["payment_url"] == "https://pay/x" and got["order_id"] == refs[-1]
+    assert len(set(refs)) == 3  # a fresh client_txn_id per try
+    answers[:] = [busy, busy, busy]
+    with pytest.raises(fg.FinoGoError, match="busy"):
+        await create()
+    # Any other refusal is final: no retry.
+    answers[:] = [{"status": "error", "message": "Invalid public key"}]
+    with pytest.raises(fg.FinoGoError, match="Invalid public key"):
+        await create()
+    assert answers == []
+
+
 async def test_reconcile_also_rechecks_rejected(monkeypatch):
     # FinoGo can confirm hours late, after the admin rejected the deposit:
     # the poll must still look at REJECTED rows so credit_paid can revive them.

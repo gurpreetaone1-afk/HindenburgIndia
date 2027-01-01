@@ -25,6 +25,7 @@ guide (app.finogo.site/api_docs.php):
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -97,28 +98,43 @@ async def _post(
     return body
 
 
+# FinoGo answers this when none of its UPI routes is free right now; the same
+# order a few seconds later usually goes through (seen 2027-01-01). The refused
+# order is dead on FinoGo's side (FAILED, nothing to pay), so a retry with a new
+# client_txn_id can't double-charge.
+BUSY = "no payment system"
+CREATE_TRIES = 3
+RETRY_GAP_S = 2.0
+
+
 async def create_payin(amount: Decimal, *, public_key: str, private_key: str, mobile: str) -> dict[str, str]:
     check_amount(amount)
-    order = f"HB{int(time.time())}{secrets.randbelow(10**6):06d}"
-    payload = {
-        "amount": f"{amount:.2f}",
-        "mobile": (re.sub(r"\D", "", mobile or "")[-10:]) or "9999999999",
-        "client_txn_id": order,
-    }
-    data = await _post(
-        "/create_order.php",
-        {"public_key": public_key, "payload": encrypt(payload, private_key)},
-        order,
-        params={"response_type": "json"},
-    )
-    if str(data.get("status") or "").lower() != "success" or not data.get("payment_url"):
-        logger.warning("finogo_create_rejected ref=%s resp=%s", order, str(data)[:200])
-        raise FinoGoError(f"Payment gateway: {data.get('message') or 'request failed'}")
-    return {
-        "order_id": order,
-        "payment_url": str(data["payment_url"]),
-        "gateway_order_id": str(data.get("order_id") or ""),
-    }
+    for attempt in range(1, CREATE_TRIES + 1):
+        order = f"HB{int(time.time())}{secrets.randbelow(10**6):06d}"
+        payload = {
+            "amount": f"{amount:.2f}",
+            "mobile": (re.sub(r"\D", "", mobile or "")[-10:]) or "9999999999",
+            "client_txn_id": order,
+        }
+        data = await _post(
+            "/create_order.php",
+            {"public_key": public_key, "payload": encrypt(payload, private_key)},
+            order,
+            params={"response_type": "json"},
+        )
+        if str(data.get("status") or "").lower() == "success" and data.get("payment_url"):
+            return {
+                "order_id": order,
+                "payment_url": str(data["payment_url"]),
+                "gateway_order_id": str(data.get("order_id") or ""),
+            }
+        msg = str(data.get("message") or "")
+        logger.warning("finogo_create_rejected ref=%s try=%d resp=%s", order, attempt, str(data)[:200])
+        if BUSY not in msg.lower():
+            raise FinoGoError(f"Payment gateway: {msg or 'request failed'}")
+        if attempt < CREATE_TRIES:
+            await asyncio.sleep(RETRY_GAP_S)
+    raise FinoGoError("Online payment is busy right now. Please try again in a minute.")
 
 
 async def check_status(order: str, *, private_key: str) -> dict[str, Any]:
