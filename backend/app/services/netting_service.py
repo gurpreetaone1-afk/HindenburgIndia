@@ -655,6 +655,36 @@ def _instrument_matches_pattern(instrument_sym: str, base: str, suffix: str) -> 
     return s.startswith(base) and s.endswith(suffix)
 
 
+def _user_row_applies(row_sym: str, instrument_sym: str) -> bool:
+    """A user's per-symbol override row applies to a contract when it names it
+    exactly, as a pattern (``SILVERMFUT``), or by its bare underlying
+    (``SILVERM`` -> ``SILVERM27FEBFUT``, but not ``SILVERMIC27FEBFUT``: the
+    underlying must be followed by the expiry digits). Admins type the bare
+    name in the User Overrides screen, so an exact-only match never fired
+    on a real contract."""
+    if row_sym == instrument_sym:
+        return True
+    split = _split_pattern(row_sym)
+    if split is not None and _instrument_matches_pattern(instrument_sym, *split):
+        return True
+    rest = instrument_sym[len(row_sym):]
+    return (
+        not any(c.isdigit() for c in row_sym)
+        and instrument_sym.startswith(row_sym)
+        and rest[:1].isdigit()
+    )
+
+
+def pick_user_symbol_row(rows: list[Any], symbol: str | None) -> Any | None:
+    """The user's per-symbol override row for ``symbol`` (exact beats an
+    underlying/pattern match; a longer key beats a shorter one)."""
+    s = (symbol or "").strip().upper()
+    if not s:
+        return None
+    hits = [r for r in rows if r.symbol and _user_row_applies(r.symbol.strip().upper(), s)]
+    return max(hits, key=lambda r: (r.symbol.strip().upper() == s, len(r.symbol)), default=None)
+
+
 async def _match_pattern_script(
     seg_name: str,
     instrument_sym: str,
@@ -2383,16 +2413,12 @@ async def get_effective_settings(
         if script_override is None:
             script_override = await _match_pattern_script(seg_name, sym_normalised)
 
-    user_override_symbol = await UserSegmentOverride.find_one(
+    user_rows = await UserSegmentOverride.find(
         UserSegmentOverride.user_id == PydanticObjectId(user_id),
         UserSegmentOverride.segment_name == seg_name,
-        UserSegmentOverride.symbol == (symbol.strip().upper() if symbol else None),
-    )
-    user_override_segment = await UserSegmentOverride.find_one(
-        UserSegmentOverride.user_id == PydanticObjectId(user_id),
-        UserSegmentOverride.segment_name == seg_name,
-        UserSegmentOverride.symbol == None,  # noqa: E711
-    )
+    ).to_list()
+    user_override_segment = next((r for r in user_rows if not r.symbol), None)
+    user_override_symbol = pick_user_symbol_row(user_rows, symbol)
 
     # Pool-default cascade — collect overrides from EVERY tier in the
     # user's ownership chain (broker → admin → super-admin). Previously
