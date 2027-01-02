@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -11,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from app.core.dependencies import CurrentUser
 from app.models.trade import Trade
 from app.schemas.common import APIResponse
-from app.services import position_service, report_pdf_service
+from app.services import branding_service, position_service, report_pdf_service
 from app.utils.time_utils import now_utc, to_ist
 
 router = APIRouter(prefix="/reports", tags=["user-reports"])
@@ -226,6 +227,12 @@ async def margin_report(user: CurrentUser):
 # FileSystem.downloadAsync. No filesystem writes — payload lives in memory.
 
 
+def _pdf_name(brand: str | None, kind: str) -> str:
+    """``<brand>_<kind>_<yyyymmdd>.pdf`` in the client's own brand."""
+    slug = re.sub(r"[^a-z0-9]+", "_", (brand or report_pdf_service.DEFAULT_BRAND).lower()).strip("_")
+    return f"{slug or 'statement'}_{kind}_{datetime.now().strftime('%Y%m%d')}.pdf"
+
+
 def _pdf_response(data: bytes, filename: str) -> StreamingResponse:
     return StreamingResponse(
         iter([data]),
@@ -248,9 +255,9 @@ async def pnl_report_pdf(
     to_date: datetime | None = None,
 ):
     payload = await _pnl_payload(user, from_date, to_date)
-    pdf = report_pdf_service.build_pnl_pdf(user, payload)
-    stamp = datetime.now().strftime("%Y%m%d")
-    return _pdf_response(pdf, f"setupfx_pnl_{stamp}.pdf")
+    brand = await branding_service.brand_name_for_user(user)
+    pdf = report_pdf_service.build_pnl_pdf(user, payload, brand=brand)
+    return _pdf_response(pdf, _pdf_name(brand, "pnl"))
 
 
 @router.get("/tradebook/pdf")
@@ -261,9 +268,9 @@ async def tradebook_pdf(
     limit: int = Query(default=500, le=2000),
 ):
     rows = await _tradebook_payload(user, from_date, to_date, limit)
-    pdf = report_pdf_service.build_tradebook_pdf(user, rows)
-    stamp = datetime.now().strftime("%Y%m%d")
-    return _pdf_response(pdf, f"setupfx_tradebook_{stamp}.pdf")
+    brand = await branding_service.brand_name_for_user(user)
+    pdf = report_pdf_service.build_tradebook_pdf(user, rows, brand=brand)
+    return _pdf_response(pdf, _pdf_name(brand, "tradebook"))
 
 
 @router.get("/brokerage/pdf")
@@ -273,17 +280,17 @@ async def brokerage_pdf(
     to_date: datetime | None = None,
 ):
     payload = await _brokerage_payload(user, from_date, to_date)
-    pdf = report_pdf_service.build_brokerage_pdf(user, payload)
-    stamp = datetime.now().strftime("%Y%m%d")
-    return _pdf_response(pdf, f"setupfx_brokerage_{stamp}.pdf")
+    brand = await branding_service.brand_name_for_user(user)
+    pdf = report_pdf_service.build_brokerage_pdf(user, payload, brand=brand)
+    return _pdf_response(pdf, _pdf_name(brand, "brokerage"))
 
 
 @router.get("/tax/pdf")
 async def tax_pdf(user: CurrentUser):
     payload = await _tax_payload(user)
-    pdf = report_pdf_service.build_tax_pdf(user, payload)
-    stamp = datetime.now().strftime("%Y%m%d")
-    return _pdf_response(pdf, f"setupfx_tax_{stamp}.pdf")
+    brand = await branding_service.brand_name_for_user(user)
+    pdf = report_pdf_service.build_tax_pdf(user, payload, brand=brand)
+    return _pdf_response(pdf, _pdf_name(brand, "tax"))
 
 
 @router.get("/margin/pdf")
@@ -292,9 +299,9 @@ async def margin_pdf(user: CurrentUser):
     s = await wallet_service.summary(user.id)
     if hasattr(s, "model_dump"):
         s = s.model_dump(mode="json")
-    pdf = report_pdf_service.build_margin_pdf(user, s)
-    stamp = datetime.now().strftime("%Y%m%d")
-    return _pdf_response(pdf, f"setupfx_margin_{stamp}.pdf")
+    brand = await branding_service.brand_name_for_user(user)
+    pdf = report_pdf_service.build_margin_pdf(user, s, brand=brand)
+    return _pdf_response(pdf, _pdf_name(brand, "margin"))
 
 
 # ── Full tradebook PDF (ARK Trader style, same as admin version) ───
@@ -497,7 +504,7 @@ async def tradebook_full_pdf(
             "margin_level": f"{margin_level:.2f}%",
         },
         "total_brokerage": sum_brokerage,
-        "admin_brand_name": "",
+        "admin_brand_name": await branding_service.brand_name_for_user(user) or "",
     }
 
     pdf_bytes = report_pdf_service.build_full_tradebook_pdf(user, payload)

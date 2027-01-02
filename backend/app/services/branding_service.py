@@ -291,6 +291,19 @@ async def brand_domain_for_user(user: User) -> str | None:
     return admin.custom_domain
 
 
+async def brand_name_for_user(user: User) -> str | None:
+    """The brand printed on a client's statements (PDFs), whoever downloads
+    them: their admin's ``brand_name``, else the platform's, else None (the
+    PDF builder then uses its default)."""
+    admin_id = getattr(user, "assigned_admin_id", None)
+    admin = await User.get(admin_id) if admin_id else None
+    name = ((admin.brand_name if admin else None) or "").strip()
+    if name:
+        return name
+    platform = await find_platform_super_admin()
+    return ((platform.brand_name if platform else None) or "").strip() or None
+
+
 async def all_active_custom_domains() -> list[str]:
     """Used by the dynamic CORS allow-list. Returns lowercase apex
     domains for every admin currently in READY status. Cheap query —

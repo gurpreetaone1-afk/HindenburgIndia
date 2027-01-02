@@ -24,7 +24,7 @@ from app.models.transaction import (
 from app.models.user import User, UserRole, UserStatus
 from app.models.wallet import Wallet
 from app.schemas.common import APIResponse
-from app.services import position_service, report_pdf_service
+from app.services import branding_service, position_service, report_pdf_service
 from app.utils.time_utils import end_of_day_ist, now_utc, start_of_day_ist, to_ist
 
 router = APIRouter(prefix="/reports", tags=["admin-reports"])
@@ -381,11 +381,9 @@ async def tradebook_pdf(
     # ── 6. Brokerage total + admin branding ──────────────────
     total_brokerage = sum_brokerage_from_trades
 
-    admin_brand_name = ""
-    if admin.brand_name:
-        admin_brand_name = admin.brand_name
-    elif hasattr(admin, "full_name") and admin.full_name:
-        admin_brand_name = admin.full_name
+    # The client's own brand (their admin's), not the downloader's: a
+    # super-admin download must look like the one the client gets.
+    admin_brand_name = await branding_service.brand_name_for_user(user) or ""
 
     # ── Assemble payload ───────────────────────────────────────
     from_label = from_date.strftime("%Y-%m-%d") if from_date else "Beginning"

@@ -1281,7 +1281,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Request-Id"],
+    # Content-Disposition: report PDFs carry the branded filename; without
+    # it the browser hides the header and the app falls back to its own name.
+    expose_headers=["X-Request-Id", "Content-Disposition"],
     max_age=3600,
 )
 app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -1352,7 +1354,7 @@ async def branding_cors_middleware(request: Request, call_next):
         request.headers.get("access-control-request-headers")
         or "Authorization, Content-Type, X-Request-Id, X-Admin-Api-Key"
     )
-    resp.headers["Access-Control-Expose-Headers"] = "X-Request-Id"
+    resp.headers["Access-Control-Expose-Headers"] = "X-Request-Id, Content-Disposition"
     resp.headers["Access-Control-Max-Age"] = "3600"
     resp.headers["Vary"] = "Origin"
     return resp

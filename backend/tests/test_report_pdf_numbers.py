@@ -1,5 +1,7 @@
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
+from app.services import report_pdf_service as rps
 from app.services.report_pdf_service import _fmt_money, _num, build_full_tradebook_pdf, fmt_hold
 
 
@@ -32,3 +34,23 @@ def test_tradebook_shows_holding_time():
         "close_price": "419.15", "brokerage": 261.97, "total_pnl": -4261.97,
     }]})
     assert pdf.startswith(b"%PDF")
+
+
+def test_statements_carry_the_clients_brand():
+    user = SimpleNamespace(user_code="CL1", full_name="A Trader")
+    row = {"executed_at": "2027-01-01T07:11:00", "trade_number": "T1", "symbol": "CRUDEOIL27JAN7450CE",
+           "action": "BUY", "quantity": 100, "price": 351.3, "value": 35130, "total_charges": 0}
+    pdfs = [
+        rps.build_tradebook_pdf(user, [row], brand="Trade Global"),
+        rps.build_pnl_pdf(user, {}, brand="Trade Global"),
+        rps.build_brokerage_pdf(user, {}, brand="Trade Global"),
+        rps.build_tax_pdf(user, {}, brand="Trade Global"),
+        rps.build_margin_pdf(user, {}, brand="Trade Global"),
+    ]
+    for pdf in pdfs:
+        assert b"(Trade Global Report)" in pdf  # document title
+        assert b"SetupFX" not in pdf
+    # No brand set anywhere -> platform default; "&" in a brand must not break the markup.
+    assert b"(Hindenburg India Report)" in rps.build_tradebook_pdf(user, [row])
+    assert rps.build_tradebook_pdf(user, [row], brand="A&B Trade").startswith(b"%PDF")
+    assert build_full_tradebook_pdf(user, {"admin_brand_name": "A&B Trade"}).startswith(b"%PDF")
